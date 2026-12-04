@@ -1,53 +1,83 @@
-# ♫ Songfull
+<div align="center">
 
-**A pure-Rust desktop music quiz inspired by [songless.ru](https://songless.ru/) — powered by YOUR own music library.**
+# ♫ SONGFULL
 
-Play every songless.ru mode (plus original modes) using your own liked tracks, playlists, and local music from **Yandex Music**, **Spotify**, **Deezer**, **local folders (MP3/FLAC/OGG/WAV/M4A)**, or **CSV/TXT exports** (Apple Music, YouTube Music, VK, Exportify).
+### Guess the song from **YOUR** music library — in pure Rust
+
+[![Rust](https://img.shields.io/badge/Rust-Pure%20Rust-DEA584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Release](https://img.shields.io/github/v/release/Bitlcraft/songfull?style=for-the-badge&color=7C5CFF&label=Download)](https://github.com/Bitlcraft/songfull/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2ECC71?style=for-the-badge)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-1F2937?style=for-the-badge)](#building-from-source)
+
+**🇬🇧 English** · [🇷🇺 Русский](docs/README.ru.md) · [🇺🇦 Українська](docs/README.uk.md) · [🇩🇪 Deutsch](docs/README.de.md) · [🇪🇸 Español](docs/README.es.md)
 
 ---
 
-## ✨ Features
+*Inspired by [songless.ru](https://songless.ru/) — every classic mode plus brand-new original modes, powered by your own liked songs, playlists, and local music files.*
 
-### 🎶 Your Music Library First
-- **Yandex Music** — Sync Liked Tracks & Playlists with an OAuth token, or import any playlist/album/artist/track link. Plays **real MP3 intros**!
-- **Spotify** — Built-in OAuth PKCE browser login (`http://127.0.0.1:8888/callback`) for Liked Songs, Top Tracks, and Playlists.
-- **Deezer** — Zero-auth import from any playlist/album/artist link or User ID (plus 1-click **Demo Pack** to test immediately).
-- **Local Music Scanner** — Scan any folder on your PC (reads ID3/Vorbis/FLAC tags and embedded album covers via `lofty`; plays completely offline!).
-- **Universal CSV / TXT Import** — Paste `Artist - Title` lines or load Exportify / TuneMyMusic / Soundiiz CSV exports.
-- **Smart Audio Resolver & Metadata Enricher** — Automatically resolves playable previews (Local → Yandex → Spotify → Deezer → iTunes) with local disk caching, and enriches missing album art, release years, and genres.
+</div>
 
-### 🎮 All Songless.ru Modes
-- **📅 Daily Challenge (Ежедневная игра)** — 5 deterministic tracks from your library every day at 00:00 MSK, streak counter, 30-day archive, and Wordle-style copyable results.
-- **🎵 Playlists** — Play any imported playlist or your entire library across **5 formats**:
-  - **Classic (Классика)** — Type the title with live autocomplete from your library
-  - **Lite (Лайт)** — 4 multiple-choice answers
-  - **Reverse (Реверс)** — Audio fragment plays backwards
-  - **Emoji (Эмодзи)** — Guess from automatic or custom emoji riddles (with audio hint unlocked on stage 5)
-  - **Covers (Картинки)** — Listen and pick the matching album cover from a 2×2 grid
-- **🏃 Artist Marathon (Марафон)** — Guess up to 20 tracks by one favorite artist from your library.
-- **🎲 Random 5 (Случайный)** — 5 random tracks filtered by genre or entire library.
-- **🏆 Top-32 Tournament (Топ-32)** — Knockout bracket to listen to pairs and crown your #1 favorite track.
-- **📊 Higher / Lower (Больше / Меньше)** — Guess which artist from your library has more fans on Deezer.
-- **🔮 Busya (Загадай артиста — Буся)** — Think of any artist in your library; Busya asks information-gain questions to guess them!
-- **⚔ Online 1v1 Duel (Онлайн Дуэль)** — Pure-Rust TCP LAN / direct-IP / Radmin / Tailscale multiplayer with **live Elo rating** (Steel → Bronze → Silver → Gold → Diamond). The host streams compressed PCM clips from their library, so the guest doesn't even need the same tracks!
+## ✨ Why Songfull?
+
+Most music quizzes force you to play with generic top-40 pools. **Songfull flips the script**: connect your own music library and play every single mode with the tracks *you* actually listen to.
+
+- 🦀 **100% Pure Rust** — Native GPU-accelerated UI (`eframe`/`egui`), native audio decoding (`rodio` + `symphonia`), zero Electron, zero runtime dependencies.
+- 🎵 **Multi-Source Library** — Mix tracks from **Yandex Music**, **Spotify**, **Deezer**, **local audio folders**, and **CSV/TXT exports** into one unified library.
+- ⚡ **Instant Demo Pack** — Try every mode in 2 seconds with a 1-click Deezer Top pack before connecting your accounts.
+- 🌍 **Bilingual UI** — Switch between **Russian** and **English** right in the top bar.
+
+---
+
+## 🔌 Supported Music Sources
+
+| Source | What's Imported | Audio Playback | Auth |
+| :--- | :--- | :--- | :--- |
+| **Yandex Music** | Liked tracks, playlists, album/artist/playlist links | **Real full MP3 intros** | OAuth token (1-click link) |
+| **Spotify** | Liked songs, Top tracks, private & collaborative playlists | Preview / smart fallback | Built-in OAuth PKCE |
+| **Deezer** | User favorites, playlists, albums, artist top tracks | 30s previews | **No auth needed** |
+| **Local Folder** | `MP3`, `FLAC`, `OGG`, `WAV`, `M4A`, `AAC` + embedded covers | **100% offline real intros** | None |
+| **CSV / TXT** | Apple Music, YouTube Music, VK, Exportify, TuneMyMusic | Smart Deezer / iTunes match | None |
+
+> [!TIP]
+> **Smart Resolver & Enricher:** Missing album art, release years, or genres? Hit **✨ Enrich** in the Library tab to automatically fill metadata via Deezer & iTunes for Cover and Timeline modes.
+
+---
+
+## 🎮 Game Modes
+
+### 🏆 Songless Classics
+| Mode | Description |
+| :--- | :--- |
+| **📅 Daily Challenge** | 5 deterministic tracks from your library every day at `00:00 MSK`. Includes streak tracking, a **30-day archive**, and Wordle-style copyable results. |
+| **🎵 Playlists (5 Formats)** | Play any playlist or your whole library in **Classic** (autocomplete search), **Lite** (4 choices), **Reverse** (backwards audio), **Emoji** (auto & custom emoji riddles), or **Covers** (2×2 album art grid). |
+| **🏃 Artist Marathon** | Guess up to 20 tracks from a single favorite artist in your library. |
+| **🎲 Random 5** | 5 random tracks filtered by genre or from your entire collection. |
+| **🏆 Top-32 Tournament** | Listen to head-to-head pairs in a knockout bracket and crown your #1 track. |
+| **📊 Higher / Lower** | Guess which artist from your library has more fans on Deezer. |
+| **🔮 Busya** | Think of any artist in your library — Busya asks smart questions to guess who it is! |
+| **⚔ Online 1v1 Duel** | Direct TCP multiplayer (LAN / Radmin / Tailscale / IP) with **Elo rating** (`Steel → Diamond`). The host streams compressed PCM clips directly to the guest — **guests don't need the host's library!** |
 
 ### 🚀 Original Songfull Modes
-- **⚡ Blitz 60s (Блиц 60 сек)** — Race the 60-second clock with speed bonus points!
-- **❤ Survival (Выживание)** — Endless run with 3 hearts — how far can you go?
-- **⏳ Timeline (Хронология)** — Hear a track from your library and pin its release year on the slider.
-- **🎉 Party Hotseat (Вечеринка на 1 ПК)** — 2–8 players on one keyboard using buzzer keys `1`–`8`!
+| Mode | Description |
+| :--- | :--- |
+| **⚡ Blitz 60s** | Race against a 60-second clock — one try per track, faster answers earn bonus points. |
+| **❤ Survival** | Endless run with 3 hearts — how long can your streak last? |
+| **⏳ Timeline (Year)** | Listen to a track from your library and pin its exact release year on the slider. |
+| **🎉 Party Hotseat** | 2–8 players on one PC using keyboard buzzers (`1`–`8`) with a live scoreboard! |
 
-### ⚙ Polish & Extras
-- Full **Russian & English** UI toggle
-- **Hard Mode** (shorter clip stages: `0.5s → 8s` instead of `1s → 16s`)
-- **Intro vs Random Middle** clip start setting
-- XP, Levels, Notes (Соглы), Personal Bests, and Top-32 Hall of Fame
+---
+
+## 📦 Download & Quick Start
+
+1. Download the latest standalone Windows executable from [**GitHub Releases**](https://github.com/Bitlcraft/songfull/releases).
+2. Run `songfull.exe` — no installation required.
+3. Click **⚡ Load Demo Pack** on the Home screen to try it immediately, or open **🎶 Library** to connect Yandex Music, Spotify, Deezer, or a local music folder.
 
 ---
 
 ## 🛠 Building from Source
 
-Requires Rust 1.80+ (`cargo`).
+Requires [Rust](https://rustup.rs/) 1.80+.
 
 ```bash
 git clone https://github.com/Bitlcraft/songfull.git
@@ -55,10 +85,25 @@ cd songfull
 cargo run --release
 ```
 
-## 📦 Prebuilt Releases
+### Project Structure
 
-Download the latest Windows executable from the [Releases](https://github.com/Bitlcraft/songfull/releases) page — single standalone `.exe`, no runtime dependencies!
+```text
+src/
+├── main.rs          # Native window entry point
+├── app.rs           # Application state, navigation, background jobs
+├── game.rs          # Core Heardle/Songless guess engine (Classic/Lite/Reverse/Emoji/Cover)
+├── minigames.rs     # Higher/Lower, Top-32 bracket, Busya AI, Timeline Year
+├── party.rs         # 2–8 player Hotseat Party mode
+├── net.rs           # Pure-Rust TCP 1v1 Duel protocol & PCM audio streaming + Elo
+├── audio.rs         # Rodio/Symphonia clip decoder, reverse DSP, player
+├── resolver.rs      # Multi-source audio resolver & disk cache
+├── emoji.rs         # Automatic RU/EN emoji riddle generator
+├── providers/       # Yandex Music, Spotify PKCE, Deezer, iTunes, Local tags, CSV/TXT
+└── ui/              # Dark-themed egui screens
+```
+
+---
 
 ## 📜 License
 
-MIT
+Released under the [MIT License](LICENSE).
