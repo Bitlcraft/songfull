@@ -7,7 +7,7 @@
 [![Rust](https://img.shields.io/badge/Rust-Pure%20Rust-DEA584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/Bitlcraft/songfull?style=for-the-badge&color=7C5CFF&label=Download)](https://github.com/Bitlcraft/songfull/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ECC71?style=for-the-badge)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-1F2937?style=for-the-badge)](#building-from-source)
+[![Platform](https://img.shields.io/badge/Release-Windows%20x64-1F2937?style=for-the-badge)](https://github.com/Bitlcraft/songfull/releases)
 
 **🇬🇧 English** · [🇷🇺 Русский](docs/README.ru.md) · [🇺🇦 Українська](docs/README.uk.md) · [🇩🇪 Deutsch](docs/README.de.md) · [🇪🇸 Español](docs/README.es.md)
 
