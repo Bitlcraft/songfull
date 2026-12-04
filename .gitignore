@@ -1,0 +1,6 @@
+/target
+**/*.rs.bk
+*.pdb
+songfull_data/
+.DS_Store
+Thumbs.db

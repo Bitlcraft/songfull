@@ -1,0 +1,571 @@
+//! Top-level application state, background tasks, and navigation.
+
+use poll_promise::Promise;
+use rand::seq::SliceRandom;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::audio::Player;
+use crate::game::{Format, GuessSession, Kind, RestartInfo};
+use crate::i18n::{set_lang, tr};
+use crate::images::Images;
+use crate::minigames::{Busya, HigherLower, Timeline, Top32};
+use crate::model::{Library, Source, Track};
+use crate::net::DuelSession;
+use crate::party::PartySession;
+use crate::storage::{self, DailyResult, Profile, Settings, StartPos};
+use crate::ui;
+use crate::util::{msk_today, seeded_rng};
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Screen {
+    Home,
+    Solo,
+    Online,
+    Library,
+    Profile,
+    Setup(SetupKind),
+    Play,
+    HigherLower,
+    Top32,
+    Busya,
+    Timeline,
+    Party,
+    Duel,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum SetupKind {
+    Playlist,
+    Marathon,
+    Random,
+    DailyArchive,
+    Blitz,
+    Survival,
+    Top32,
+    Party,
+}
+
+pub struct ImportOutput {
+    pub lists: Vec<(String, Source, Vec<Track>)>,
+    pub spotify_refresh: Option<String>,
+}
+
+pub struct SongfullApp {
+    pub screen: Screen,
+    pub lib: Library,
+    pub settings: Settings,
+    pub profile: Profile,
+    pub player: Player,
+    pub images: Images,
+
+    // Active game sessions
+    pub session: Option<GuessSession>,
+    pub hl: Option<HigherLower>,
+    pub top32: Option<Top32>,
+    pub busya: Option<Busya>,
+    pub timeline: Option<Timeline>,
+    pub party: Option<PartySession>,
+    pub duel: Option<DuelSession>,
+
+    // Background import / enrich jobs
+    pub import_job: Option<Promise<Result<ImportOutput, String>>>,
+    pub import_status: Arc<Mutex<String>>,
+    pub enrich_job: Option<Promise<Vec<(usize, crate::model::Enrich)>>>,
+    pub toast: Option<(String, bool, Instant)>,
+
+    // UI transient state
+    pub lib_ui: ui::library::LibraryUi,
+    pub setup_ui: ui::setup::SetupUi,
+    pub duel_ui: ui::duel::DuelUi,
+    pub autoplay_key: Option<String>,
+    last_save: Instant,
+}
+
+impl SongfullApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        egui_extras::install_image_loaders(&cc.egui_ctx);
+        ui::setup_style(&cc.egui_ctx);
+
+        let settings: Settings = storage::load("settings.json");
+        set_lang(settings.lang);
+        let mut lib: Library = storage::load("library.json");
+        lib.rebuild();
+        let profile: Profile = storage::load("profile.json");
+        let player = Player::new(settings.volume);
+
+        Self {
+            screen: Screen::Home,
+            lib,
+            settings,
+            profile,
+            player,
+            images: Images::default(),
+            session: None,
+            hl: None,
+            top32: None,
+            busya: None,
+            timeline: None,
+            party: None,
+            duel: None,
+            import_job: None,
+            import_status: Arc::new(Mutex::new(String::new())),
+            enrich_job: None,
+            toast: None,
+            lib_ui: ui::library::LibraryUi::default(),
+            setup_ui: ui::setup::SetupUi::default(),
+            duel_ui: ui::duel::DuelUi::default(),
+            autoplay_key: None,
+            last_save: Instant::now(),
+        }
+    }
+
+    pub fn toast(&mut self, msg: impl Into<String>, ok: bool) {
+        self.toast = Some((msg.into(), ok, Instant::now()));
+    }
+
+    pub fn save_all(&mut self) {
+        storage::save("settings.json", &self.settings);
+        storage::save("profile.json", &self.profile);
+        if self.lib.dirty {
+            storage::save("library.json", &self.lib);
+            self.lib.dirty = false;
+        }
+        self.last_save = Instant::now();
+    }
+
+    pub fn nickname(&self) -> String {
+        if self.settings.nickname.trim().is_empty() {
+            "Player".into()
+        } else {
+            self.settings.nickname.trim().to_string()
+        }
+    }
+
+    /// Picks 5 deterministic tracks for a given date from the player's library.
+    pub fn daily_tracks_for(&mut self, date: chrono::NaiveDate) -> Vec<usize> {
+        let key = date.to_string();
+        if let Some(ids) = self.profile.daily_tracks.get(&key) {
+            let resolved: Vec<usize> = ids
+                .iter()
+                .filter_map(|id| self.lib.by_id.get(id).copied())
+                .filter(|&i| !self.lib.tracks[i].unplayable)
+                .collect();
+            if resolved.len() >= 3 {
+                return resolved;
+            }
+        }
+        let mut pool = self.lib.playable();
+        if pool.is_empty() {
+            return vec![];
+        }
+        let seed = crate::util::hash_str(&format!("daily:{key}:{}", self.lib.fingerprint()));
+        let mut rng = seeded_rng(seed);
+        pool.shuffle(&mut rng);
+        pool.truncate(5);
+        let ids: Vec<String> = pool.iter().map(|&i| self.lib.tracks[i].id.clone()).collect();
+        self.profile.daily_tracks.insert(key, ids);
+        storage::save("profile.json", &self.profile);
+        pool
+    }
+
+    pub fn start_daily(&mut self, date: chrono::NaiveDate, archive: bool) {
+        let tracks = self.daily_tracks_for(date);
+        if tracks.is_empty() {
+            self.toast(tr("Add tracks to your library first!", "Сначала добавь треки в медиатеку!"), false);
+            self.screen = Screen::Library;
+            return;
+        }
+        let pool = self.lib.playable();
+        let title = if archive {
+            format!("{} ({date})", tr("Daily Archive", "Архив дейлика"))
+        } else {
+            format!("{} — {date}", tr("Daily Challenge", "Ежедневная игра"))
+        };
+        let s = GuessSession::new(
+            &self.lib,
+            Kind::Daily { date: date.to_string(), archive },
+            title,
+            "daily",
+            Format::Classic,
+            tracks,
+            pool.clone(),
+            pool,
+            self.settings.hard,
+            self.settings.start == StartPos::Random,
+        );
+        self.player.stop();
+        self.autoplay_key = None;
+        self.session = Some(s);
+        self.screen = Screen::Play;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_guess(
+        &mut self,
+        kind: Kind,
+        title: String,
+        mode_key: &str,
+        format: Format,
+        pool: Vec<usize>,
+        count: usize,
+        sugg: Vec<usize>,
+    ) {
+        let eligible: Vec<usize> = pool
+            .into_iter()
+            .filter(|&i| !self.lib.tracks[i].unplayable && format.eligible(&self.lib.tracks[i]))
+            .collect();
+        if eligible.is_empty() {
+            self.toast(
+                match format {
+                    Format::Emoji => tr("No tracks match emoji riddles yet — edit emoji in Library!", "Нет треков для эмодзи-загадок — добавь эмодзи в Медиатеке!"),
+                    Format::Cover => tr("No tracks with album covers yet — run Enrich in Library!", "Нет треков с обложками — нажми «Обогатить» в Медиатеке!"),
+                    _ => tr("Not enough playable tracks in this selection", "Недостаточно треков в этой подборке"),
+                },
+                false,
+            );
+            return;
+        }
+        let mut tracks = eligible.clone();
+        tracks.shuffle(&mut rand::thread_rng());
+        if !matches!(kind, Kind::Blitz | Kind::Survival) {
+            tracks.truncate(count.min(tracks.len()));
+        }
+        let restart = RestartInfo {
+            kind: kind.clone(),
+            title: title.clone(),
+            mode_key: mode_key.to_string(),
+            format,
+            tracks_pool: eligible.clone(),
+            count,
+            sugg: sugg.clone(),
+        };
+        let mut s = GuessSession::new(
+            &self.lib,
+            kind,
+            title,
+            mode_key,
+            format,
+            tracks,
+            eligible,
+            sugg,
+            self.settings.hard,
+            self.settings.start == StartPos::Random,
+        );
+        s.restart = Some(restart);
+        self.player.stop();
+        self.autoplay_key = None;
+        self.session = Some(s);
+        self.screen = Screen::Play;
+    }
+
+    pub fn start_higher_lower(&mut self) {
+        if self.lib.artists().len() < 2 {
+            self.toast(tr("Need at least 2 artists in your library", "Нужно минимум 2 артиста в медиатеке"), false);
+            return;
+        }
+        self.player.stop();
+        self.hl = Some(HigherLower::new(&self.lib));
+        self.screen = Screen::HigherLower;
+    }
+
+    pub fn start_top32(&mut self, title: String, tracks: Vec<usize>) {
+        if tracks.len() < 4 {
+            self.toast(tr("Need at least 4 tracks for a tournament", "Нужно минимум 4 трека для турнира"), false);
+            return;
+        }
+        self.player.stop();
+        self.top32 = Some(Top32::new(title, tracks));
+        self.screen = Screen::Top32;
+    }
+
+    pub fn start_busya(&mut self) {
+        if self.lib.artists().len() < 4 {
+            self.toast(tr("Need at least 4 artists in your library for Busya", "Нужно минимум 4 артиста для Буси"), false);
+            return;
+        }
+        self.player.stop();
+        self.busya = Some(Busya::new(&self.lib));
+        self.screen = Screen::Busya;
+    }
+
+    pub fn start_timeline(&mut self) {
+        match Timeline::new(&self.lib, 8) {
+            Some(tl) => {
+                self.player.stop();
+                self.timeline = Some(tl);
+                self.screen = Screen::Timeline;
+            }
+            None => {
+                self.toast(
+                    tr("Need at least 3 tracks with release year (try Enrich in Library!)", "Нужно минимум 3 трека с годом выхода (нажми «Обогатить» в Медиатеке!)"),
+                    false,
+                );
+            }
+        }
+    }
+
+    pub fn spawn_import(&mut self, label: &str, f: impl FnOnce(Arc<Mutex<String>>) -> Result<ImportOutput, String> + Send + 'static) {
+        if self.import_job.is_some() {
+            return;
+        }
+        if let Ok(mut s) = self.import_status.lock() {
+            *s = label.to_string();
+        }
+        let st = self.import_status.clone();
+        self.import_job = Some(Promise::spawn_thread("import", move || f(st)));
+    }
+
+    fn poll_jobs(&mut self) {
+        if let Some(p) = &self.import_job {
+            if p.ready().is_some() {
+                let res = self.import_job.take().unwrap().block_and_take();
+                match res {
+                    Ok(out) => {
+                        if let Some(ref_tok) = out.spotify_refresh {
+                            self.settings.spotify_refresh = ref_tok;
+                        }
+                        let (mut added, mut dups) = (0usize, 0usize);
+                        for (name, src, tracks) in out.lists {
+                            let (ids, st) = self.lib.merge(tracks);
+                            added += st.added;
+                            dups += st.duplicates;
+                            if !name.is_empty() && !ids.is_empty() {
+                                self.lib.add_playlist(name, src, ids);
+                            }
+                        }
+                        self.save_all();
+                        self.toast(
+                            format!("+{} {} ({} {})", added, tr("tracks", "треков"), dups, tr("updated", "обновлено")),
+                            true,
+                        );
+                    }
+                    Err(e) => self.toast(e, false),
+                }
+            }
+        }
+
+        if let Some(p) = &self.enrich_job {
+            if p.ready().is_some() {
+                let items = self.enrich_job.take().unwrap().block_and_take();
+                let n = items.len();
+                for (idx, e) in items {
+                    self.lib.apply_enrich(idx, &e);
+                }
+                self.save_all();
+                self.toast(format!("{} {n}", tr("Enriched metadata for", "Обновлены метаданные для")), true);
+            }
+        }
+    }
+
+    fn poll_active_games(&mut self) {
+        let tok = self.settings.yandex_token.clone();
+        if let Some(s) = &mut self.session {
+            s.tick(&mut self.lib, &tok);
+            if s.finished && s.recorded.is_none() {
+                let xp = self.profile.record(&s.mode_key, s.score as i64, s.guessed(), s.played_rounds().count() as u32);
+                if let Kind::Daily { date, .. } = &s.kind {
+                    let rows: Vec<Option<u8>> = s
+                        .rounds
+                        .iter()
+                        .map(|r| if r.outcome == Some(true) { Some(r.stage as u8) } else { None })
+                        .collect();
+                    self.profile.daily.entry(date.clone()).or_insert(DailyResult { score: s.score, rows });
+                }
+                s.recorded = Some(xp);
+                self.save_all();
+            }
+        }
+        if let Some(hl) = &mut self.hl {
+            hl.tick();
+            if hl.finished && hl.recorded.is_none() {
+                let xp = self.profile.record("higher_lower", hl.best_this_run as i64, hl.best_this_run, hl.best_this_run + 1);
+                hl.recorded = Some(xp);
+                self.save_all();
+            }
+        }
+        if let Some(t32) = &mut self.top32 {
+            t32.tick(&mut self.lib, &tok);
+            if let Some(champ) = t32.champion {
+                if t32.recorded.is_none() {
+                    let xp = self.profile.record("top32", 100, 1, 1);
+                    let t = &self.lib.tracks[champ];
+                    self.profile.top32.push((msk_today().to_string(), t.display()));
+                    t32.recorded = Some(xp);
+                    self.save_all();
+                }
+            }
+        }
+        if let Some(tl) = &mut self.timeline {
+            tl.tick(&mut self.lib, &tok);
+            if tl.finished && tl.recorded.is_none() {
+                let xp = self.profile.record("timeline", tl.score as i64, tl.rounds.len() as u32, tl.rounds.len() as u32);
+                tl.recorded = Some(xp);
+                self.save_all();
+            }
+        }
+        if let Some(p) = &mut self.party {
+            p.tick(&mut self.lib, &tok);
+        }
+        if let Some(d) = &mut self.duel {
+            d.tick(&self.lib, &tok);
+            if matches!(d.phase, crate::net::DuelPhase::Finished) && !d.recorded {
+                let score = if d.my_score > d.opp_score {
+                    1.0
+                } else if d.my_score < d.opp_score {
+                    0.0
+                } else {
+                    0.5
+                };
+                let delta = crate::net::elo_change(d.my_elo, d.opp_elo, score);
+                self.profile.elo = (self.profile.elo + delta).max(100);
+                if d.my_score > d.opp_score {
+                    self.profile.duel_wins += 1;
+                } else if d.my_score < d.opp_score {
+                    self.profile.duel_losses += 1;
+                }
+                self.profile.record("duel", d.my_score as i64, if d.my_score >= d.opp_score { 1 } else { 0 }, d.total_rounds as u32);
+                d.elo_delta = Some(delta);
+                d.recorded = true;
+                self.save_all();
+            }
+        }
+    }
+}
+
+impl eframe::App for SongfullApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_jobs();
+        self.poll_active_games();
+
+        if self.player.progress().is_some()
+            || self.import_job.is_some()
+            || self.enrich_job.is_some()
+            || matches!(self.screen, Screen::Play | Screen::Duel | Screen::HigherLower | Screen::Top32 | Screen::Timeline | Screen::Party)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+
+        if self.last_save.elapsed().as_secs() > 20 && self.lib.dirty {
+            self.save_all();
+        }
+
+        // Top navigation bar
+        egui::TopBottomPanel::top("nav")
+            .frame(egui::Frame::default().fill(ui::PANEL).inner_margin(egui::Margin::symmetric(18, 10)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new(egui::RichText::new("♫ SONGFULL").size(20.0).strong().color(ui::ACCENT)).frame(false))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        self.player.stop();
+                        self.screen = Screen::Home;
+                    }
+                    ui.add_space(16.0);
+
+                    let tabs = [
+                        (Screen::Home, tr("Home", "Главная")),
+                        (Screen::Solo, tr("Solo", "Соло")),
+                        (Screen::Online, tr("Online & Party", "Онлайн / Пати")),
+                        (Screen::Library, tr("Library", "Медиатека")),
+                        (Screen::Profile, tr("Profile", "Профиль")),
+                    ];
+                    for (sc, label) in tabs {
+                        let active = self.screen == sc;
+                        let txt = if sc == Screen::Library {
+                            format!("{label} ({})", self.lib.tracks.len())
+                        } else {
+                            label.to_string()
+                        };
+                        let resp = ui.add(
+                            egui::Button::new(
+                                egui::RichText::new(txt)
+                                    .size(15.0)
+                                    .strong()
+                                    .color(if active { egui::Color32::WHITE } else { ui::DIM }),
+                            )
+                            .fill(if active { ui::ACCENT } else { egui::Color32::TRANSPARENT })
+                            .corner_radius(egui::CornerRadius::same(10)),
+                        );
+                        if resp.clicked() {
+                            self.player.stop();
+                            self.screen = sc;
+                        }
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Language toggle
+                        let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "RU" } else { "EN" };
+                        if ui.button(lang_lbl).clicked() {
+                            self.settings.lang = if self.settings.lang == crate::i18n::Lang::Ru {
+                                crate::i18n::Lang::En
+                            } else {
+                                crate::i18n::Lang::Ru
+                            };
+                            set_lang(self.settings.lang);
+                            storage::save("settings.json", &self.settings);
+                        }
+                        // Volume
+                        let mut vol = self.settings.volume;
+                        if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false).text("🔊")).changed() {
+                            self.settings.volume = vol;
+                            self.player.set_volume(vol);
+                        }
+                        let (lvl, _, _) = self.profile.level();
+                        ui::pill(ui, &format!("Lv.{lvl} · {} ♫", self.profile.notes), ui::ACCENT);
+                    });
+                });
+            });
+
+        // Toast notification
+        if let Some((msg, ok, at)) = self.toast.clone() {
+            if at.elapsed().as_secs_f32() < 4.5 {
+                egui::TopBottomPanel::bottom("toast")
+                    .frame(
+                        egui::Frame::default()
+                            .fill(if ok { ui::GOOD.linear_multiply(0.22) } else { ui::BAD.linear_multiply(0.25) })
+                            .inner_margin(egui::Margin::symmetric(16, 8)),
+                    )
+                    .show(ctx, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(&msg).color(if ok { ui::GOOD } else { ui::BAD }).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("✕").clicked() {
+                                    self.toast = None;
+                                }
+                            });
+                        });
+                    });
+            } else {
+                self.toast = None;
+            }
+        }
+
+        // Main screen
+        egui::CentralPanel::default()
+            .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::same(20)))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.screen.clone() {
+                    Screen::Home => ui::home::show_home(self, ui),
+                    Screen::Solo => ui::home::show_solo(self, ui),
+                    Screen::Online => ui::duel::show_online_hub(self, ui),
+                    Screen::Library => ui::library::show(self, ui),
+                    Screen::Profile => ui::profile::show(self, ui),
+                    Screen::Setup(k) => ui::setup::show(self, ui, k),
+                    Screen::Play => ui::play::show(self, ui),
+                    Screen::HigherLower => ui::minigames::show_higher_lower(self, ui),
+                    Screen::Top32 => ui::minigames::show_top32(self, ui),
+                    Screen::Busya => ui::minigames::show_busya(self, ui),
+                    Screen::Timeline => ui::minigames::show_timeline(self, ui),
+                    Screen::Party => ui::party::show(self, ui),
+                    Screen::Duel => ui::duel::show_duel(self, ui),
+                });
+            });
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_all();
+    }
+}

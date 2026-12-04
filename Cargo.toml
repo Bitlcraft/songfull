@@ -1,0 +1,37 @@
+[package]
+name = "songfull"
+version = "0.1.0"
+edition = "2021"
+description = "Guess-the-song game built from YOUR music library (Yandex Music, Spotify, Deezer, local files). Inspired by songless.ru. Pure Rust."
+license = "MIT"
+repository = "https://github.com/Bitlcraft/songfull"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+egui = "0.31"
+egui_extras = { version = "0.31", features = ["image"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rodio = { version = "0.20", default-features = false, features = ["symphonia-all"] }
+lofty = "0.22"
+ureq = { version = "2.12", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "5"
+chrono = "0.4"
+rand = "0.8"
+poll-promise = "0.3"
+sha2 = "0.10"
+base64 = "0.22"
+md5 = "0.7"
+open = "5"
+urlencoding = "2"
+rfd = "0.15"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2
