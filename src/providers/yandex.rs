@@ -78,14 +78,17 @@ pub fn track_from(t: &Value) -> Option<Track> {
     })
 }
 
-/// Full track objects for ids (batched).
+/// Full track objects for ids (batched). Works with or without token for public tracks.
 fn tracks_by_ids(ids: &[String], token: &str, status: &dyn Fn(String)) -> Result<Vec<Track>, String> {
     let mut out = vec![];
     for chunk in ids.chunks(200) {
-        let resp: Value = agent()
+        let mut req = agent()
             .post(&format!("{API}/tracks"))
-            .set("Authorization", &format!("OAuth {token}"))
-            .set("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
+            .set("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+        if !token.is_empty() {
+            req = req.set("Authorization", &format!("OAuth {token}"));
+        }
+        let resp: Value = req
             .send_form(&[("track-ids", &chunk.join(",")), ("with-positions", "false")])
             .map_err(err_str)?
             .into_json()
@@ -125,10 +128,14 @@ pub fn liked(token: &str, status: &dyn Fn(String)) -> Result<Vec<Track>, String>
 
 fn playlist_tracks(owner: &str, kind: &str, token: &str, status: &dyn Fn(String)) -> Result<(String, Vec<Track>), String> {
     let r = get(&format!("/users/{}/playlists/{}", enc(owner), kind), token)?;
+    parse_playlist_result(&r, token, status)
+}
+
+fn parse_playlist_result(r: &Value, token: &str, status: &dyn Fn(String)) -> Result<(String, Vec<Track>), String> {
     let name = r["title"].as_str().unwrap_or("Yandex playlist").to_string();
     let items = r["tracks"].as_array().cloned().unwrap_or_default();
     let mut tracks: Vec<Track> = items.iter().filter_map(|i| track_from(&i["track"])).collect();
-    if tracks.is_empty() && !items.is_empty() && !token.is_empty() {
+    if tracks.is_empty() && !items.is_empty() {
         let ids: Vec<String> = items
             .iter()
             .filter_map(|i| i["id"].as_u64().map(|x| x.to_string()).or(i["id"].as_str().map(String::from)))
@@ -141,23 +148,42 @@ fn playlist_tracks(owner: &str, kind: &str, token: &str, status: &dyn Fn(String)
 
 pub fn playlists(token: &str, status: &dyn Fn(String)) -> Result<Vec<(String, Vec<Track>)>, String> {
     let (uid, _) = uid(token)?;
-    let list = get(&format!("/users/{uid}/playlists/list"), token)?;
     let mut out = vec![];
-    for p in list.as_array().cloned().unwrap_or_default() {
-        let Some(kind) = p["kind"].as_u64() else { continue };
-        if let Ok(pl) = playlist_tracks(&uid.to_string(), &kind.to_string(), token, status) {
-            out.push(pl);
+    // User's own playlists
+    if let Ok(list) = get(&format!("/users/{uid}/playlists/list"), token) {
+        for p in list.as_array().cloned().unwrap_or_default() {
+            let Some(kind) = p["kind"].as_u64() else { continue };
+            if let Ok(pl) = playlist_tracks(&uid.to_string(), &kind.to_string(), token, status) {
+                out.push(pl);
+            }
+        }
+    }
+    // Liked playlists from other users
+    if let Ok(liked_pls) = get(&format!("/users/{uid}/likes/playlists"), token) {
+        for item in liked_pls.as_array().cloned().unwrap_or_default() {
+            let p = &item["playlist"];
+            let owner = p["owner"]["uid"].as_u64().map(|x| x.to_string()).or(p["uid"].as_u64().map(|x| x.to_string()));
+            let kind = p["kind"].as_u64().map(|x| x.to_string());
+            if let (Some(o), Some(k)) = (owner, kind) {
+                if let Ok(pl) = playlist_tracks(&o, &k, token, status) {
+                    out.push(pl);
+                }
+            }
         }
     }
     Ok(out)
 }
 
-/// music.yandex.ru links: users/<u>/playlists/<k>, album/<id>, artist/<id>, album/<a>/track/<t>.
+/// music.yandex.ru links: users/<u>/playlists/<k>, playlists/<uuid>, album/<id>, artist/<id>, album/<a>/track/<t>.
 pub fn import_link(link: &str, token: &str, status: &dyn Fn(String)) -> Result<Vec<(String, Vec<Track>)>, String> {
     let parts: Vec<&str> = link.split(['/', '?', '#']).filter(|s| !s.is_empty()).collect();
     let after = |key: &str| parts.iter().position(|p| *p == key).and_then(|i| parts.get(i + 1)).map(|s| s.to_string());
     if let (Some(user), Some(kind)) = (after("users"), after("playlists")) {
         return Ok(vec![playlist_tracks(&user, &kind, token, status)?]);
+    }
+    if let Some(uuid) = after("playlists") {
+        let r = get(&format!("/playlist/{}", enc(&uuid)), token)?;
+        return Ok(vec![parse_playlist_result(&r, token, status)?]);
     }
     if let Some(track) = after("track") {
         let ids = vec![track];

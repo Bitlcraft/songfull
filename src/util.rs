@@ -58,7 +58,52 @@ pub fn hash_str(s: &str) -> u64 {
     h
 }
 
-/// Word-level similarity in 0..=1.
+/// Character-level normalized Levenshtein similarity in 0..=1.
+pub fn levenshtein_sim(a: &str, b: &str) -> f32 {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let (m, n) = (a.len(), b.len());
+    if m == 0 && n == 0 {
+        return 1.0;
+    }
+    if m == 0 || n == 0 {
+        return 0.0;
+    }
+    let mut prev: Vec<usize> = (0..=n).collect();
+    let mut curr = vec![0usize; n + 1];
+    for i in 1..=m {
+        curr[0] = i;
+        for j in 1..=n {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    1.0 - (prev[n] as f32 / m.max(n) as f32)
+}
+
+/// Basic Russian Cyrillic → Latin transliteration for fuzzy answer matching.
+pub fn translit_ru(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let rep = match c {
+            'а' => "a", 'б' => "b", 'в' => "v", 'г' => "g", 'д' => "d", 'е' => "e",
+            'ж' => "zh", 'з' => "z", 'и' => "i", 'к' => "k", 'л' => "l", 'м' => "m",
+            'н' => "n", 'о' => "o", 'п' => "p", 'р' => "r", 'с' => "s", 'т' => "t",
+            'у' => "u", 'ф' => "f", 'х' => "h", 'ц' => "ts", 'ч' => "ch", 'ш' => "sh",
+            'щ' => "sch", 'ы' => "y", 'э' => "e", 'ю' => "yu", 'я' => "ya",
+            'ъ' | 'ь' => "",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(rep);
+    }
+    out
+}
+
+/// Similarity in 0..=1 combining exact/substring/word-Jaccard and Levenshtein.
 pub fn similarity(a: &str, b: &str) -> f32 {
     let (a, b) = (normalize(a), normalize(b));
     if a.is_empty() || b.is_empty() {
@@ -67,14 +112,16 @@ pub fn similarity(a: &str, b: &str) -> f32 {
     if a == b {
         return 1.0;
     }
-    if a.contains(&b) || b.contains(&a) {
-        return 0.85;
-    }
+    let lev = levenshtein_sim(&a, &b);
+    let sub = if (a.contains(&b) || b.contains(&a)) && a.len().min(b.len()) >= 4 {
+        0.86
+    } else {
+        0.0
+    };
     let wa: std::collections::HashSet<&str> = a.split(' ').collect();
     let wb: std::collections::HashSet<&str> = b.split(' ').collect();
-    let inter = wa.intersection(&wb).count() as f32;
-    let uni = wa.union(&wb).count() as f32;
-    inter / uni.max(1.0)
+    let jac = wa.intersection(&wb).count() as f32 / wa.union(&wb).count().max(1) as f32;
+    lev.max(sub).max(jac)
 }
 
 pub fn agent() -> &'static ureq::Agent {

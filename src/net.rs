@@ -228,6 +228,7 @@ impl DuelSession {
 
     fn host_prepare_next(&mut self, lib: &Library, token: &str) {
         if self.next_index >= self.host_queue.len() {
+            self.send(Msg::Bye);
             self.phase = DuelPhase::Finished;
             return;
         }

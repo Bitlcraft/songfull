@@ -361,9 +361,22 @@ impl SongfullApp {
     fn poll_active_games(&mut self) {
         let tok = self.settings.yandex_token.clone();
         if let Some(s) = &mut self.session {
+            let was_finished = s.finished;
             s.tick(&mut self.lib, &tok);
+            if !was_finished && s.finished {
+                self.player.stop();
+                self.autoplay_key = None;
+            }
             if s.finished && s.recorded.is_none() {
-                let xp = self.profile.record(&s.mode_key, s.score as i64, s.guessed(), s.played_rounds().count() as u32);
+                let already_daily = match &s.kind {
+                    Kind::Daily { date, .. } => self.profile.daily.contains_key(date),
+                    _ => false,
+                };
+                let xp = if already_daily {
+                    0
+                } else {
+                    self.profile.record(&s.mode_key, s.score as i64, s.guessed(), s.played_rounds().count() as u32)
+                };
                 if let Kind::Daily { date, .. } = &s.kind {
                     let rows: Vec<Option<u8>> = s
                         .rounds
@@ -399,7 +412,8 @@ impl SongfullApp {
         if let Some(tl) = &mut self.timeline {
             tl.tick(&mut self.lib, &tok);
             if tl.finished && tl.recorded.is_none() {
-                let xp = self.profile.record("timeline", tl.score as i64, tl.rounds.len() as u32, tl.rounds.len() as u32);
+                let ok = tl.rounds.iter().filter(|r| r.points >= 40).count() as u32;
+                let xp = self.profile.record("timeline", tl.score as i64, ok, tl.rounds.len() as u32);
                 tl.recorded = Some(xp);
                 self.save_all();
             }
@@ -408,7 +422,11 @@ impl SongfullApp {
             p.tick(&mut self.lib, &tok);
         }
         if let Some(d) = &mut self.duel {
+            let was_playing = matches!(d.phase, crate::net::DuelPhase::Playing);
             d.tick(&self.lib, &tok);
+            if was_playing && !matches!(d.phase, crate::net::DuelPhase::Playing) {
+                self.player.stop();
+            }
             if matches!(d.phase, crate::net::DuelPhase::Finished) && !d.recorded {
                 let score = if d.my_score > d.opp_score {
                     1.0
@@ -450,20 +468,38 @@ impl eframe::App for SongfullApp {
             self.save_all();
         }
 
-        // Top navigation bar
-        egui::TopBottomPanel::top("nav")
-            .frame(egui::Frame::default().fill(ui::PANEL).inner_margin(egui::Margin::symmetric(18, 10)))
+        // Top navigation bar with subtle bottom border & smart active tab highlight
+        let nav_resp = egui::TopBottomPanel::top("nav")
+            .frame(egui::Frame::default().fill(ui::PANEL).inner_margin(egui::Margin::symmetric(20, 10)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add(egui::Button::new(egui::RichText::new("♫ SONGFULL").size(20.0).strong().color(ui::ACCENT)).frame(false))
+                        .add(
+                            egui::Button::new(egui::RichText::new("♫ SONGFULL").size(19.0).strong().color(ui::ACCENT))
+                                .fill(egui::Color32::TRANSPARENT)
+                                .stroke(egui::Stroke::NONE),
+                        )
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
                     {
                         self.player.stop();
                         self.screen = Screen::Home;
                     }
-                    ui.add_space(16.0);
+                    ui.add_space(12.0);
+
+                    let active_tab = match &self.screen {
+                        Screen::Home => Screen::Home,
+                        Screen::Solo
+                        | Screen::Play
+                        | Screen::HigherLower
+                        | Screen::Top32
+                        | Screen::Busya
+                        | Screen::Timeline => Screen::Solo,
+                        Screen::Setup(SetupKind::Party) | Screen::Online | Screen::Party | Screen::Duel => Screen::Online,
+                        Screen::Setup(_) => Screen::Solo,
+                        Screen::Library => Screen::Library,
+                        Screen::Profile => Screen::Profile,
+                    };
 
                     let tabs = [
                         (Screen::Home, tr("Home", "Главная")),
@@ -473,22 +509,26 @@ impl eframe::App for SongfullApp {
                         (Screen::Profile, tr("Profile", "Профиль")),
                     ];
                     for (sc, label) in tabs {
-                        let active = self.screen == sc;
+                        let active = active_tab == sc;
                         let txt = if sc == Screen::Library {
-                            format!("{label} ({})", self.lib.tracks.len())
+                            format!("{label} · {}", self.lib.tracks.len())
                         } else {
                             label.to_string()
                         };
-                        let resp = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new(txt)
-                                    .size(15.0)
-                                    .strong()
-                                    .color(if active { egui::Color32::WHITE } else { ui::DIM }),
+                        let resp = ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(txt)
+                                        .size(14.0)
+                                        .strong()
+                                        .color(if active { egui::Color32::WHITE } else { ui::DIM }),
+                                )
+                                .fill(if active { ui::ACCENT } else { egui::Color32::TRANSPARENT })
+                                .stroke(egui::Stroke::NONE)
+                                .corner_radius(egui::CornerRadius::same(10))
+                                .min_size(egui::Vec2::new(0.0, 32.0)),
                             )
-                            .fill(if active { ui::ACCENT } else { egui::Color32::TRANSPARENT })
-                            .corner_radius(egui::CornerRadius::same(10)),
-                        );
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
                         if resp.clicked() {
                             self.player.stop();
                             self.screen = sc;
@@ -497,8 +537,14 @@ impl eframe::App for SongfullApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Language toggle
-                        let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "RU" } else { "EN" };
-                        if ui.button(lang_lbl).clicked() {
+                        let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "🇷🇺 RU" } else { "🇬🇧 EN" };
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new(lang_lbl).size(12.5).strong())
+                                    .min_size(egui::Vec2::new(54.0, 30.0)),
+                            )
+                            .clicked()
+                        {
                             self.settings.lang = if self.settings.lang == crate::i18n::Lang::Ru {
                                 crate::i18n::Lang::En
                             } else {
@@ -507,36 +553,56 @@ impl eframe::App for SongfullApp {
                             set_lang(self.settings.lang);
                             storage::save("settings.json", &self.settings);
                         }
-                        // Volume
+                        // Compact volume slider
                         let mut vol = self.settings.volume;
-                        if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false).text("🔊")).changed() {
-                            self.settings.volume = vol;
-                            self.player.set_volume(vol);
-                        }
+                        ui.scope(|ui| {
+                            ui.spacing_mut().slider_width = 68.0;
+                            if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).changed() {
+                                self.settings.volume = vol;
+                                self.player.set_volume(vol);
+                            }
+                            ui.label(egui::RichText::new(if vol <= 0.01 { "🔇" } else { "🔊" }).size(14.0));
+                        });
                         let (lvl, _, _) = self.profile.level();
                         ui::pill(ui, &format!("Lv.{lvl} · {} ♫", self.profile.notes), ui::ACCENT);
                     });
                 });
             });
+        // Hairline bottom separator on navbar
+        let nr = nav_resp.response.rect;
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("nav_line"))).line_segment(
+            [egui::Pos2::new(nr.left(), nr.bottom()), egui::Pos2::new(nr.right(), nr.bottom())],
+            egui::Stroke::new(1.0_f32, ui::BORDER),
+        );
 
-        // Toast notification
+        // Floating Toast notification (zero layout shift!)
         if let Some((msg, ok, at)) = self.toast.clone() {
             if at.elapsed().as_secs_f32() < 4.5 {
-                egui::TopBottomPanel::bottom("toast")
-                    .frame(
-                        egui::Frame::default()
-                            .fill(if ok { ui::GOOD.linear_multiply(0.22) } else { ui::BAD.linear_multiply(0.25) })
-                            .inner_margin(egui::Margin::symmetric(16, 8)),
-                    )
+                let col = if ok { ui::GOOD } else { ui::BAD };
+                egui::Area::new(egui::Id::new("toast_overlay"))
+                    .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -22.0))
+                    .order(egui::Order::Foreground)
                     .show(ctx, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(&msg).color(if ok { ui::GOOD } else { ui::BAD }).strong());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("✕").clicked() {
-                                    self.toast = None;
-                                }
+                        egui::Frame::default()
+                            .fill(ui::PANEL)
+                            .stroke(egui::Stroke::new(1.5_f32, ui::alpha(col, 180)))
+                            .corner_radius(egui::CornerRadius::same(14))
+                            .inner_margin(egui::Margin::symmetric(18, 10))
+                            .shadow(egui::Shadow {
+                                offset: [0, 6],
+                                blur: 18,
+                                spread: 0,
+                                color: egui::Color32::from_black_alpha(140),
+                            })
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(if ok { "✓" } else { "⚠" }).color(col).strong());
+                                    ui.label(egui::RichText::new(&msg).color(ui::TEXT).strong());
+                                    if ui.small_button("✕").clicked() {
+                                        self.toast = None;
+                                    }
+                                });
                             });
-                        });
                     });
             } else {
                 self.toast = None;

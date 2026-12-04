@@ -77,13 +77,26 @@ impl Track {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Playlist {
     pub id: String,
     pub name: String,
     pub source: Source,
     pub track_ids: Vec<String>,
+    /// Include this playlist's tracks in global modes (Daily, Blitz, Survival, Random).
+    #[serde(default = "default_true")]
+    pub in_global: bool,
+}
+
+impl Default for Playlist {
+    fn default() -> Self {
+        Self { id: String::new(), name: String::new(), source: Source::Import, track_ids: vec![], in_global: true }
+    }
 }
 
 /// Metadata found online for a track (cover/year/genre).
@@ -177,13 +190,44 @@ impl Library {
     }
 
     pub fn add_playlist(&mut self, name: String, source: Source, ids: Vec<String>) {
-        let id = format!("{:?}:{}", source, crate::util::hash_str(&name));
-        if let Some(p) = self.playlists.iter_mut().find(|p| p.id == id) {
-            p.track_ids = ids;
-        } else {
-            self.playlists.push(Playlist { id, name, source, track_ids: ids });
+        // Avoid overwriting another user's playlist that happens to share the same name
+        let base_id = format!("{:?}:{}", source, crate::util::hash_str(&name));
+        if let Some(p) = self.playlists.iter_mut().find(|p| p.id == base_id) {
+            if p.track_ids == ids {
+                return;
+            }
+            // If mostly the same playlist (re-sync), update in place; otherwise give unique id
+            let overlap = ids.iter().filter(|id| p.track_ids.contains(id)).count();
+            if overlap * 2 >= ids.len().min(p.track_ids.len()).max(1) {
+                p.track_ids = ids;
+                self.dirty = true;
+                return;
+            }
         }
+        let mut id = base_id;
+        let mut final_name = name;
+        let mut n = 2;
+        while self.playlists.iter().any(|p| p.id == id) {
+            final_name = format!("{} ({n})", final_name.trim_end_matches(&format!(" ({})", n - 1)));
+            id = format!("{:?}:{}", source, crate::util::hash_str(&final_name));
+            n += 1;
+        }
+        self.playlists.push(Playlist { id, name: final_name, source, track_ids: ids, in_global: true });
         self.dirty = true;
+    }
+
+    pub fn reset_unplayable(&mut self) -> usize {
+        let mut n = 0;
+        for t in &mut self.tracks {
+            if t.unplayable {
+                t.unplayable = false;
+                n += 1;
+            }
+        }
+        if n > 0 {
+            self.dirty = true;
+        }
+        n
     }
 
     pub fn remove_track(&mut self, idx: usize) {
@@ -221,6 +265,26 @@ impl Library {
     }
 
     pub fn playable(&self) -> Vec<usize> {
+        let excluded_only: std::collections::HashSet<&str> = {
+            let mut ex = std::collections::HashSet::new();
+            let mut inc = std::collections::HashSet::new();
+            for p in &self.playlists {
+                for id in &p.track_ids {
+                    if p.in_global {
+                        inc.insert(id.as_str());
+                    } else {
+                        ex.insert(id.as_str());
+                    }
+                }
+            }
+            ex.into_iter().filter(|id| !inc.contains(id)).collect()
+        };
+        (0..self.tracks.len())
+            .filter(|&i| !self.tracks[i].unplayable && !excluded_only.contains(self.tracks[i].id.as_str()))
+            .collect()
+    }
+
+    pub fn all_playable(&self) -> Vec<usize> {
         (0..self.tracks.len()).filter(|&i| !self.tracks[i].unplayable).collect()
     }
 

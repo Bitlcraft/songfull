@@ -70,6 +70,8 @@ impl HigherLower {
     fn fetch_right(&mut self) {
         if let Some(name) = self.pop_artist() {
             self.loading_right = Some(Promise::spawn_thread("hl-r", move || deezer::artist_info(&name)));
+        } else if self.streak > 0 {
+            self.finished = true;
         } else {
             self.error = Some(tr("No more artists in your library!", "В библиотеке закончились артисты!").into());
             self.finished = true;
@@ -80,8 +82,9 @@ impl HigherLower {
         if let Some(p) = &self.loading_left {
             if p.ready().is_some() {
                 let res = self.loading_left.take().unwrap().block_and_take();
+                let right_name = self.right.as_ref().map(|r| r.name.as_str()).unwrap_or("");
                 match res {
-                    Some(info) if info.fans > 0 => {
+                    Some(info) if info.fans > 0 && info.name != right_name => {
                         self.cache.insert(info.name.clone(), ArtistInfo { fans: info.fans, picture: info.picture.clone(), name: info.name.clone() });
                         self.left = Some(info);
                     }
@@ -261,7 +264,19 @@ impl QPred {
                     Some(a.genres.iter().any(|x| x.eq_ignore_ascii_case(g)))
                 }
             }
-            QPred::FirstCharBefore(c) => Some(a.first_char <= *c),
+            QPred::FirstCharBefore(c) => {
+                let ch = if a.first_char == 'ё' { 'е' } else { a.first_char };
+                let target_cyr = ('\u{0400}'..='\u{04FF}').contains(c);
+                let artist_cyr = ('\u{0400}'..='\u{04FF}').contains(&ch);
+                let artist_lat = ch.is_ascii_alphabetic();
+                if target_cyr {
+                    if artist_cyr { Some(ch <= *c) } else { None }
+                } else if artist_lat {
+                    Some(ch <= *c)
+                } else {
+                    None
+                }
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ use std::time::Instant;
 use crate::audio::Clip;
 use crate::i18n::tr;
 use crate::model::{Enrich, Library, Track};
-use crate::util::{normalize, similarity};
+use crate::util::normalize;
 
 pub const STAGES: [f32; 6] = [1.0, 2.0, 4.0, 7.0, 11.0, 16.0];
 pub const STAGES_HARD: [f32; 6] = [0.5, 1.0, 2.0, 3.0, 5.0, 8.0];
@@ -149,6 +149,10 @@ pub struct Round {
     pub emoji: String,
     pub start_frac: Option<f32>,
     pub started: Instant,
+    /// Optional 4-choice lifeline unlocked mid-round (awards half points).
+    pub lifeline_options: Vec<usize>,
+    pub used_lifeline: bool,
+    pub artist_hint_hit: bool,
 }
 
 impl Round {
@@ -173,7 +177,8 @@ pub fn distractors(lib: &Library, track: usize, pool: &[usize], n: usize, need_c
     let mut out: Vec<usize> = vec![];
     for c in cands {
         let k = lib.tracks[c].key();
-        if out.iter().all(|o| lib.tracks[*o].key() != k) {
+        let c_cov = &lib.tracks[c].cover;
+        if out.iter().all(|o| lib.tracks[*o].key() != k && (!need_cover || &lib.tracks[*o].cover != c_cov)) {
             out.push(c);
         }
         if out.len() == n {
@@ -201,20 +206,57 @@ pub fn make_round(lib: &Library, track: usize, format: Format, pool: &[usize], r
         emoji: if format == Format::Emoji { crate::emoji::riddle(&lib.tracks[track]).unwrap_or_default() } else { String::new() },
         start_frac: if random_start { Some(rng.gen_range(0.15..0.75)) } else { None },
         started: Instant::now(),
+        lifeline_options: vec![],
+        used_lifeline: false,
+        artist_hint_hit: false,
     }
 }
 
-/// Is a free-text answer correct?
+/// Is a free-text answer correct? Supports typos (Levenshtein), Artist+Title or
+/// Title+Artist order, and Cyrillic ↔ Latin transliteration.
 pub fn text_matches(t: &Track, text: &str) -> bool {
     let n = normalize(text);
     if n.is_empty() {
         return false;
     }
     let title = normalize(&t.title);
-    if n == title || n == normalize(&format!("{} {}", t.artist(), t.title)) || n == normalize(&format!("{} {}", t.main_artist(), t.title)) {
-        return true;
+    let artist_full = normalize(&t.artist());
+    let artist_main = normalize(t.main_artist());
+    let targets = [
+        title.clone(),
+        format!("{artist_full} {title}"),
+        format!("{artist_main} {title}"),
+        format!("{title} {artist_full}"),
+        format!("{title} {artist_main}"),
+    ];
+    let n_tr = crate::util::translit_ru(&n);
+    for tgt in &targets {
+        if tgt.is_empty() {
+            continue;
+        }
+        if n == *tgt || n_tr == crate::util::translit_ru(tgt) {
+            return true;
+        }
+        if tgt.chars().count() >= 4 && crate::util::levenshtein_sim(&n, tgt) >= 0.82 {
+            return true;
+        }
+        if tgt.chars().count() >= 4 && crate::util::levenshtein_sim(&n_tr, &crate::util::translit_ru(tgt)) >= 0.84 {
+            return true;
+        }
     }
-    similarity(&n, &title) >= 0.9 && title.len() > 3
+    false
+}
+
+/// True if the user guessed the right artist (for helpful partial feedback).
+pub fn artist_matches(t: &Track, text: &str) -> bool {
+    let n = normalize(text);
+    if n.chars().count() < 2 {
+        return false;
+    }
+    t.artists.iter().any(|a| {
+        let an = normalize(a);
+        !an.is_empty() && (n == an || n.contains(&an) || crate::util::levenshtein_sim(&n, &an) >= 0.85)
+    })
 }
 
 // ---------------------------------------------------------------- sessions
@@ -377,18 +419,21 @@ impl GuessSession {
             let secs = if self.format == Format::Emoji { 4.0 } else { self.stages[5] };
             self.loader.request(&key, r.track, &lib.tracks[r.track], token, r.start_frac, secs.max(MAX_CLIP));
         }
-        // auto-skip tracks whose audio can't be found
+        // auto-skip tracks whose audio can't be found (avoid looping if no replacement exists)
         let r = &self.rounds[self.cur];
         if r.outcome.is_none() && self.needs_audio(r) && r.attempts.is_empty() && self.loader.err(&r.clip_key()).is_some() {
             let t = r.track;
             if self.is_endless() || self.rounds.len() > 1 {
-                self.replace_current(lib, t);
+                if !self.replace_current(lib, t) {
+                    // No replacement track left in pool — mark round failed cleanly
+                    self.rounds[self.cur].outcome = Some(false);
+                }
             }
         }
     }
 
-    /// Swap a broken track for another one from the pool.
-    fn replace_current(&mut self, lib: &Library, broken: usize) {
+    /// Swap a broken track for another one from the pool. Returns true if replaced.
+    fn replace_current(&mut self, lib: &Library, broken: usize) -> bool {
         let used: Vec<usize> = self.rounds.iter().map(|r| r.track).collect();
         let cands: Vec<usize> = self
             .pool
@@ -402,7 +447,25 @@ impl GuessSession {
                 r.stage = 5;
             }
             self.rounds[self.cur] = r;
+            true
+        } else {
+            false
         }
+    }
+
+    /// Unlocks 4 multiple-choice options for the current round (half points).
+    pub fn activate_lifeline(&mut self, lib: &Library) {
+        let r = &self.rounds[self.cur];
+        if r.outcome.is_some() || r.used_lifeline || self.format.has_options() {
+            return;
+        }
+        let track = r.track;
+        let mut opts = distractors(lib, track, &self.pool, 3, false, &mut self.rng);
+        opts.push(track);
+        opts.shuffle(&mut self.rng);
+        let r = &mut self.rounds[self.cur];
+        r.lifeline_options = opts;
+        r.used_lifeline = true;
     }
 
     pub fn start_timer_if_needed(&mut self) {
@@ -427,14 +490,20 @@ impl GuessSession {
         if correct {
             r.attempts.push(Attempt::Correct(label));
             r.outcome = Some(true);
-            r.points = if self.kind == Kind::Blitz {
+            let base = if self.kind == Kind::Blitz {
                 let el = r.started.elapsed().as_secs_f32();
                 (100.0 - el * 5.0).max(30.0) as i32
             } else {
                 POINTS[stage.min(5)]
             };
+            r.points = if r.used_lifeline { (base / 2).max(10) } else { base };
             self.score += r.points;
         } else {
+            if let Guess::Text(s) = &g {
+                if artist_matches(t, s) {
+                    r.artist_hint_hit = true;
+                }
+            }
             r.attempts.push(Attempt::Wrong(label));
             if let Guess::Track(i) = g {
                 r.disabled.push(i);
@@ -538,10 +607,10 @@ impl GuessSession {
         s
     }
 
-    /// Suggestions for the search box.
+    /// Suggestions for the search box (works from 1+ char, or shows playlist tracks).
     pub fn suggestions(&self, lib: &Library, limit: usize) -> Vec<usize> {
         let q = normalize(&self.input);
-        if q.chars().count() < 2 {
+        if q.is_empty() {
             return vec![];
         }
         let words: Vec<&str> = q.split(' ').collect();

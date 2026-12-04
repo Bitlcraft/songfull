@@ -1,11 +1,14 @@
-//! UI for Higher / Lower, Top-32 Tournament, Busya, and Timeline (Year).
+//! UI for Higher / Lower, Top-32 Tournament, Busya, and Timeline (custom full-width ruler).
 
-use egui::{Color32, RichText, Ui};
+use egui::{Align2, Color32, CornerRadius, FontId, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::app::{Screen, SongfullApp};
 use crate::i18n::tr;
 use crate::minigames::BusyaAnswer;
-use crate::ui::{accent_button, back_button, card, centered, cover, pill, play_button, subtle, title, ACCENT, ACCENT2, BAD, DIM, GOOD, WARN};
+use crate::ui::{
+    accent_button, alpha, back_button, card, card_min_h, centered, cover, equalizer_bars, pill, play_button,
+    secondary_button, subtle, title, ACCENT, ACCENT2, BAD, BORDER, DIM, GOOD, PANEL, WARN,
+};
 
 // ================================================================ Higher / Lower
 
@@ -13,14 +16,14 @@ pub fn show_higher_lower(app: &mut SongfullApp, ui: &mut Ui) {
     let mut go_back = false;
     let mut restart = false;
 
-    centered(ui, 820.0, |ui| {
+    centered(ui, 860.0, |ui| {
         ui.horizontal(|ui| {
             if back_button(ui) {
                 go_back = true;
             }
             title(ui, tr("📊 Higher / Lower", "📊 Больше / Меньше"));
             if let Some(hl) = &app.hl {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     pill(ui, &format!("🔥 {}: {}", tr("Streak", "Серия"), hl.streak), WARN);
                     if let Some(b) = app.profile.best_of("higher_lower") {
                         pill(ui, &format!("🏆 {b}"), DIM);
@@ -35,6 +38,7 @@ pub fn show_higher_lower(app: &mut SongfullApp, ui: &mut Ui) {
         if let Some(err) = &hl.error {
             card(ui, |ui| {
                 ui.label(RichText::new(err).color(WARN));
+                ui.add_space(8.0);
                 if accent_button(ui, tr("Back", "Назад"), ACCENT).clicked() {
                     go_back = true;
                 }
@@ -66,35 +70,33 @@ pub fn show_higher_lower(app: &mut SongfullApp, ui: &mut Ui) {
         let mut do_next = false;
 
         ui.columns(2, |cols| {
-            // Left card
-            card(&mut cols[0], |ui| {
+            card_min_h(&mut cols[0], 340.0, |ui| {
                 ui.vertical_centered(|ui| {
-                    cover(ui, &mut app.images, left_pic.as_deref(), 160.0, &left_name);
+                    cover(ui, &mut app.images, left_pic.as_deref(), 164.0, &left_name);
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(&left_name).size(21.0).strong());
                     ui.add_space(10.0);
-                    ui.label(RichText::new(&left_name).size(22.0).strong());
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(fmt_num(left_fans)).size(30.0).strong().color(ACCENT));
-                    subtle(ui, tr("fans", "фанатов"));
+                    ui.label(RichText::new(fmt_num(left_fans)).size(32.0).strong().color(ACCENT));
+                    subtle(ui, tr("Deezer fans", "фанатов в Deezer"));
                 });
             });
 
-            // Right card
-            card(&mut cols[1], |ui| {
+            card_min_h(&mut cols[1], 340.0, |ui| {
                 ui.vertical_centered(|ui| {
-                    cover(ui, &mut app.images, right_pic.as_deref(), 160.0, &right_name);
-                    ui.add_space(10.0);
-                    ui.label(RichText::new(&right_name).size(22.0).strong());
-                    ui.add_space(6.0);
+                    cover(ui, &mut app.images, right_pic.as_deref(), 164.0, &right_name);
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(&right_name).size(21.0).strong());
+                    ui.add_space(8.0);
                     if let Some(ok) = revealed {
                         ui.label(
                             RichText::new(fmt_num(right_fans))
-                                .size(30.0)
+                                .size(32.0)
                                 .strong()
                                 .color(if ok { GOOD } else { BAD }),
                         );
-                        subtle(ui, if ok { tr("Correct!", "Верно!") } else { tr("Wrong!", "Ошибка!") });
+                        subtle(ui, if ok { tr("✓ Correct!", "✓ Верно!") } else { tr("✕ Wrong!", "✕ Ошибка!") });
                     } else {
-                        ui.label(RichText::new("???").size(30.0).strong().color(DIM));
+                        ui.label(RichText::new("???").size(28.0).strong().color(DIM));
                         ui.add_space(8.0);
                         if accent_button(ui, tr("⬆ Higher", "⬆ Больше"), GOOD).clicked() {
                             choice = Some(true);
@@ -112,11 +114,13 @@ pub fn show_higher_lower(app: &mut SongfullApp, ui: &mut Ui) {
         if let Some(ok) = revealed {
             ui.vertical_centered(|ui| {
                 if ok && !finished {
-                    if accent_button(ui, tr("Next artist →", "Следующий артист →"), ACCENT).clicked() {
+                    if accent_button(ui, tr("Next artist →", "Следующий артист →"), ACCENT).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Enter))
+                    {
                         do_next = true;
                     }
                 } else {
-                    ui.label(RichText::new(format!("{} {streak}", tr("Final streak:", "Итоговая серия:"))).size(20.0).strong());
+                    ui.label(RichText::new(format!("🔥 {} {streak}", tr("Final streak:", "Итоговая серия:"))).size(22.0).strong());
                     ui.add_space(8.0);
                     if accent_button(ui, tr("🔄 Play Again", "🔄 Сыграть ещё"), ACCENT).clicked() {
                         restart = true;
@@ -159,18 +163,18 @@ fn fmt_num(n: u64) -> String {
 
 pub fn show_top32(app: &mut SongfullApp, ui: &mut Ui) {
     let mut go_back = false;
-    let mut play_req: Option<(String, usize)> = None;
+    let mut play_req: Option<String> = None;
     let mut stop_req = false;
     let mut pick: Option<usize> = None;
 
-    centered(ui, 860.0, |ui| {
+    centered(ui, 880.0, |ui| {
         ui.horizontal(|ui| {
             if back_button(ui) {
                 go_back = true;
             }
             if let Some(t32) = &app.top32 {
                 title(ui, &format!("🏆 {}", t32.title));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     pill(ui, &t32.stage_name(), WARN);
                     if t32.champion.is_none() {
                         pill(ui, &format!("{}/{}", t32.pair_idx + 1, t32.round_tracks.len() / 2), DIM);
@@ -194,16 +198,19 @@ pub fn show_top32(app: &mut SongfullApp, ui: &mut Ui) {
                     cover(ui, &mut app.images, t.cover.as_deref(), 200.0, &t.id);
                     ui.add_space(10.0);
                     ui.label(RichText::new(&t.title).size(24.0).strong());
-                    ui.label(RichText::new(t.artist()).size(17.0).color(DIM));
+                    ui.label(RichText::new(t.artist()).size(16.0).color(DIM));
                     ui.add_space(10.0);
-                    if has_clip && play_button(ui, playing, false, 56.0) {
-                        if playing {
-                            stop_req = true;
-                        } else {
-                            play_req = Some((key, champ));
+                    if has_clip {
+                        if play_button(ui, playing, false, 56.0) {
+                            if playing {
+                                stop_req = true;
+                            } else {
+                                play_req = Some(key);
+                            }
                         }
+                        equalizer_bars(ui, playing, 220.0, 22.0);
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
                     if accent_button(ui, tr("🏠 Done", "🏠 Готово"), ACCENT).clicked() {
                         go_back = true;
                     }
@@ -220,20 +227,21 @@ pub fn show_top32(app: &mut SongfullApp, ui: &mut Ui) {
                     let loading = t32.loader.loading(&key);
                     let has_clip = t32.loader.clip(&key).is_some();
                     let playing = app.player.is_playing_tag(&key);
-                    card(&mut cols[ci], |ui| {
+                    card_min_h(&mut cols[ci], 390.0, |ui| {
                         ui.vertical_centered(|ui| {
-                            cover(ui, &mut app.images, t.cover.as_deref(), 170.0, &t.id);
+                            cover(ui, &mut app.images, t.cover.as_deref(), 176.0, &t.id);
                             ui.add_space(10.0);
-                            ui.label(RichText::new(&t.title).size(19.0).strong());
-                            ui.label(RichText::new(t.artist()).color(DIM));
+                            ui.add(egui::Label::new(RichText::new(&t.title).size(18.0).strong()).truncate());
+                            ui.add(egui::Label::new(RichText::new(t.artist()).color(DIM)).truncate());
                             ui.add_space(10.0);
                             if play_button(ui, playing, loading, 54.0) {
                                 if playing {
                                     stop_req = true;
                                 } else if has_clip {
-                                    play_req = Some((key, idx));
+                                    play_req = Some(key);
                                 }
                             }
+                            equalizer_bars(ui, playing, 180.0, 20.0);
                             ui.add_space(12.0);
                             if accent_button(ui, tr("Choose this track ✓", "Выбрать этот трек ✓"), if ci == 0 { ACCENT } else { ACCENT2 }).clicked() {
                                 pick = Some(idx);
@@ -248,7 +256,7 @@ pub fn show_top32(app: &mut SongfullApp, ui: &mut Ui) {
     if stop_req {
         app.player.stop();
     }
-    if let Some((key, _)) = play_req {
+    if let Some(key) = play_req {
         if let Some(clip) = app.top32.as_ref().and_then(|t| t.loader.clip(&key)).cloned() {
             app.player.play(&clip, 15.0, false, key);
         }
@@ -299,7 +307,7 @@ pub fn show_busya(app: &mut SongfullApp, ui: &mut Ui) {
                     } else {
                         ui.label(RichText::new(tr("😅 You stumped Busya!", "😅 Ты переиграл Бусю!")).size(26.0).strong().color(WARN));
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
                     if accent_button(ui, tr("🔄 Play Again", "🔄 Ещё раз"), ACCENT).clicked() {
                         restart = true;
                     }
@@ -310,16 +318,22 @@ pub fn show_busya(app: &mut SongfullApp, ui: &mut Ui) {
                     ui.label(RichText::new(tr("I think your artist is…", "Думаю, ты загадал…")).color(DIM));
                     ui.add_space(6.0);
                     ui.label(RichText::new(&guess).size(30.0).strong().color(ACCENT2));
-                    ui.add_space(14.0);
-                    ui.horizontal(|ui| {
-                        if accent_button(ui, tr("✓ Yes, that's right!", "✓ Да, угадала!"), GOOD).clicked() {
+                    ui.add_space(16.0);
+                });
+                ui.columns(3, |cols| {
+                    cols[0].vertical_centered(|ui| {
+                        if accent_button(ui, tr("✓ Yes!", "✓ Да!"), GOOD).clicked() {
                             b.confirm(true);
                             busya_confirm = Some(true);
                         }
-                        if accent_button(ui, tr("✗ No, keep guessing", "✗ Нет, пробуй ещё"), WARN).clicked() {
+                    });
+                    cols[1].vertical_centered(|ui| {
+                        if accent_button(ui, tr("✗ Keep trying", "✗ Ещё попытка"), WARN).clicked() {
                             b.keep_trying();
                         }
-                        if ui.button(tr("Give up", "Сдаться (Буся ошиблась)")).clicked() {
+                    });
+                    cols[2].vertical_centered(|ui| {
+                        if secondary_button(ui, tr("Busya missed", "Буся ошиблась")).clicked() {
                             b.confirm(false);
                             busya_confirm = Some(false);
                         }
@@ -329,19 +343,34 @@ pub fn show_busya(app: &mut SongfullApp, ui: &mut Ui) {
                 ui.vertical_centered(|ui| {
                     pill(ui, &format!("{} #{}", tr("Question", "Вопрос"), b.step + 1), ACCENT);
                     ui.add_space(10.0);
-                    ui.label(RichText::new(&q).size(22.0).strong());
-                    ui.add_space(16.0);
-                    ui.horizontal(|ui| {
+                    ui.label(RichText::new(&q).size(21.0).strong());
+                    ui.add_space(18.0);
+                });
+                ui.columns(3, |cols| {
+                    cols[0].vertical_centered(|ui| {
                         if accent_button(ui, tr("✓ Yes", "✓ Да"), GOOD).clicked() {
                             b.answer(BusyaAnswer::Yes);
                         }
+                    });
+                    cols[1].vertical_centered(|ui| {
                         if accent_button(ui, tr("✗ No", "✗ Нет"), BAD).clicked() {
                             b.answer(BusyaAnswer::No);
                         }
-                        if accent_button(ui, tr("🤷 Don't know", "🤷 Не знаю"), Color32::from_rgb(70, 78, 100)).clicked() {
+                    });
+                    cols[2].vertical_centered(|ui| {
+                        if secondary_button(ui, tr("🤷 Don't know", "🤷 Не знаю")).clicked() {
                             b.answer(BusyaAnswer::DontKnow);
                         }
                     });
+                });
+            } else {
+                // No candidates left
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(tr("😅 Busya ran out of artists!", "😅 У Буси закончились варианты!")).size(22.0).strong().color(WARN));
+                    ui.add_space(12.0);
+                    if accent_button(ui, tr("🔄 Play Again", "🔄 Ещё раз"), ACCENT).clicked() {
+                        restart = true;
+                    }
                 });
             }
         });
@@ -350,16 +379,18 @@ pub fn show_busya(app: &mut SongfullApp, ui: &mut Ui) {
             ui.add_space(10.0);
             card(ui, |ui| {
                 ui.label(RichText::new(tr("History", "История вопросов")).strong().color(DIM));
+                ui.add_space(4.0);
                 for (q, a) in &b.history {
                     ui.horizontal(|ui| {
-                        subtle(ui, q);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(q).size(13.0).color(DIM)).truncate());
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(RichText::new(a).strong());
                         });
                     });
                 }
             });
         }
+
         if let Some(ok) = busya_confirm {
             if ok {
                 app.profile.busya_right += 1;
@@ -379,7 +410,82 @@ pub fn show_busya(app: &mut SongfullApp, ui: &mut Ui) {
     }
 }
 
-// ================================================================ Timeline (Guess the Year)
+// ================================================================ Timeline (Custom Full-Width Ruler!)
+
+const TL_MIN: i32 = 1950;
+const TL_MAX: i32 = 2026;
+
+/// Custom full-width interactive timeline ruler with decade ticks, draggable pin,
+/// and post-submit actual-year comparison bar.
+fn timeline_ruler(ui: &mut Ui, guess: &mut i32, actual: Option<i32>) {
+    let w = ui.available_width();
+    let h = 76.0;
+    let sense = if actual.is_some() { Sense::hover() } else { Sense::click_and_drag() };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), sense);
+    let pad = 18.0;
+    let left = rect.left() + pad;
+    let right = rect.right() - pad;
+    let span = (right - left).max(1.0);
+
+    let x_for = |y: i32| -> f32 { left + ((y - TL_MIN) as f32 / (TL_MAX - TL_MIN) as f32).clamp(0.0, 1.0) * span };
+
+    if actual.is_none() && (resp.clicked() || resp.dragged()) {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let frac = ((pos.x - left) / span).clamp(0.0, 1.0);
+            *guess = (TL_MIN as f32 + frac * (TL_MAX - TL_MIN) as f32).round() as i32;
+        }
+    }
+
+    let p = ui.painter();
+    let track = Rect::from_min_max(Pos2::new(left, rect.top() + 22.0), Pos2::new(right, rect.top() + 36.0));
+
+    // Base recessed track
+    p.rect_filled(track, CornerRadius::same(7), PANEL);
+    p.rect_stroke(track, CornerRadius::same(7), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+
+    // Ticks & decade labels
+    for y in TL_MIN..=TL_MAX {
+        let x = x_for(y);
+        if y % 10 == 0 {
+            p.line_segment([Pos2::new(x, track.bottom() + 2.0), Pos2::new(x, track.bottom() + 14.0)], Stroke::new(1.5_f32, DIM));
+            p.text(Pos2::new(x, track.bottom() + 17.0), Align2::CENTER_TOP, format!("{y}"), FontId::proportional(11.5), DIM);
+        } else if y % 5 == 0 {
+            p.line_segment([Pos2::new(x, track.bottom() + 2.0), Pos2::new(x, track.bottom() + 9.0)], Stroke::new(1.0_f32, alpha(DIM, 130)));
+        } else {
+            p.line_segment([Pos2::new(x, track.bottom() + 2.0), Pos2::new(x, track.bottom() + 5.0)], Stroke::new(1.0_f32, alpha(DIM, 55)));
+        }
+    }
+
+    let gx = x_for(*guess);
+
+    if let Some(act) = actual {
+        let ax = x_for(act);
+        let diff = (*guess - act).abs();
+        let dcol = if diff == 0 { GOOD } else if diff <= 3 { WARN } else { BAD };
+        // Highlighted delta span between guess and actual
+        let lo = gx.min(ax);
+        let hi = gx.max(ax).max(lo + 4.0);
+        p.rect_filled(Rect::from_min_max(Pos2::new(lo, track.top()), Pos2::new(hi, track.bottom())), CornerRadius::same(5), alpha(dcol, 120));
+
+        // Actual year pin (GOOD)
+        p.line_segment([Pos2::new(ax, rect.top() + 4.0), Pos2::new(ax, track.bottom() + 2.0)], Stroke::new(2.5_f32, GOOD));
+        p.circle_filled(Pos2::new(ax, track.center().y), 9.0, GOOD);
+        p.circle_filled(Pos2::new(ax, track.center().y), 4.0, Color32::WHITE);
+        p.text(Pos2::new(ax, rect.top() + 2.0), Align2::CENTER_TOP, format!("✓ {act}"), FontId::proportional(12.0), GOOD);
+    } else {
+        // Active fill up to guess pin
+        p.rect_filled(Rect::from_min_max(track.min, Pos2::new(gx.max(left + 6.0), track.bottom())), CornerRadius::same(7), alpha(ACCENT, 135));
+    }
+
+    // Guess pin
+    p.circle_filled(Pos2::new(gx, track.center().y), 14.0, alpha(ACCENT, 55));
+    p.circle_filled(Pos2::new(gx, track.center().y), 10.0, ACCENT);
+    p.circle_filled(Pos2::new(gx, track.center().y), 4.0, Color32::WHITE);
+
+    if actual.is_none() {
+        resp.on_hover_cursor(egui::CursorIcon::Grab);
+    }
+}
 
 pub fn show_timeline(app: &mut SongfullApp, ui: &mut Ui) {
     let mut go_back = false;
@@ -387,14 +493,14 @@ pub fn show_timeline(app: &mut SongfullApp, ui: &mut Ui) {
     let mut play_req: Option<String> = None;
     let mut stop_req = false;
 
-    centered(ui, 720.0, |ui| {
+    centered(ui, 800.0, |ui| {
         ui.horizontal(|ui| {
             if back_button(ui) {
                 go_back = true;
             }
             title(ui, tr("⏳ Timeline — Guess the Year", "⏳ Хронология — Угадай год"));
             if let Some(tl) = &app.timeline {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     pill(ui, &format!("{} {}", tl.score, tr("pts", "очк.")), GOOD);
                     pill(ui, &format!("{}/{}", tl.cur + 1, tl.rounds.len()), DIM);
                 });
@@ -408,18 +514,29 @@ pub fn show_timeline(app: &mut SongfullApp, ui: &mut Ui) {
             card(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     title(ui, tr("⏳ Timeline Complete!", "⏳ Хронология завершена!"));
-                    ui.label(RichText::new(format!("{} {}", tl.score, tr("points", "очков"))).size(32.0).strong().color(GOOD));
-                    ui.add_space(10.0);
-                    for r in &tl.rounds {
-                        let t = &app.lib.tracks[r.track];
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(t.display()).strong());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(format!("{} ({} → {}) +{}", r.actual_year, tr("your", "твой"), r.guess_year, r.points)).color(DIM));
-                            });
+                    ui.label(RichText::new(format!("{} {}", tl.score, tr("points", "очков"))).size(34.0).strong().color(GOOD));
+                    ui.add_space(12.0);
+                });
+                for r in &tl.rounds {
+                    let t = &app.lib.tracks[r.track];
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Label::new(RichText::new(t.display()).strong()).truncate());
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} ({}: {})  +{}",
+                                    r.actual_year,
+                                    tr("your", "твой"),
+                                    r.guess_year,
+                                    r.points
+                                ))
+                                .color(if r.points >= 70 { GOOD } else { DIM }),
+                            );
                         });
-                    }
-                    ui.add_space(14.0);
+                    });
+                }
+                ui.add_space(16.0);
+                ui.vertical_centered(|ui| {
                     if accent_button(ui, tr("🔄 Play Again", "🔄 Сыграть ещё"), ACCENT).clicked() {
                         restart = true;
                     }
@@ -432,20 +549,48 @@ pub fn show_timeline(app: &mut SongfullApp, ui: &mut Ui) {
         let key = format!("tl:{track_idx}");
         let loading = tl.loader.loading(&key);
         let has_clip = tl.loader.clip(&key).is_some();
+        let err_msg = tl.loader.err(&key).map(String::from);
         let playing = app.player.is_playing_tag(&key);
         let t = &app.lib.tracks[track_idx];
         let mut do_submit = false;
         let mut do_next = false;
 
+        // Keyboard shortcuts: Space play/stop, Left/Right ±1 (Shift ±5), Enter submit/next
+        if !ui.ctx().wants_keyboard_input() {
+            if ui.input(|i| i.key_pressed(Key::Space)) && has_clip {
+                if playing {
+                    stop_req = true;
+                } else {
+                    play_req = Some(key.clone());
+                }
+            }
+            let r = &mut tl.rounds[tl.cur];
+            if !r.submitted {
+                let step = if ui.input(|i| i.modifiers.shift) { 5 } else { 1 };
+                if ui.input(|i| i.key_pressed(Key::ArrowLeft)) {
+                    r.guess_year = (r.guess_year - step).max(TL_MIN);
+                }
+                if ui.input(|i| i.key_pressed(Key::ArrowRight)) {
+                    r.guess_year = (r.guess_year + step).min(TL_MAX);
+                }
+                if ui.input(|i| i.key_pressed(Key::Enter)) {
+                    do_submit = true;
+                }
+            } else if ui.input(|i| i.key_pressed(Key::Enter)) {
+                stop_req = true;
+                do_next = true;
+            }
+        }
+
         card(ui, |ui| {
             let r = &mut tl.rounds[tl.cur];
             ui.vertical_centered(|ui| {
                 if r.submitted {
-                    cover(ui, &mut app.images, t.cover.as_deref(), 120.0, &t.id);
+                    cover(ui, &mut app.images, t.cover.as_deref(), 124.0, &t.id);
                     ui.add_space(6.0);
                     ui.label(RichText::new(t.display()).size(18.0).strong());
                 } else {
-                    ui.label(RichText::new(tr("Listen and guess the release year:", "Послушай трек и угадай год выхода:")).color(DIM));
+                    subtle(ui, tr("Listen and drag the timeline (or use ←/→ arrow keys):", "Послушай трек и выбери год на шкале (или стрелками ←/→):"));
                 }
                 ui.add_space(10.0);
                 if play_button(ui, playing, loading, 64.0) {
@@ -455,20 +600,58 @@ pub fn show_timeline(app: &mut SongfullApp, ui: &mut Ui) {
                         play_req = Some(key.clone());
                     }
                 }
-                ui.add_space(14.0);
+                equalizer_bars(ui, playing, 260.0, 24.0);
+                if let Some(e) = &err_msg {
+                    ui.label(RichText::new(format!("⚠ {e}")).color(BAD).size(12.5));
+                }
+            });
 
+            ui.add_space(14.0);
+
+            // Big year readout + fine-tune stepper buttons
+            if !r.submitted {
+                ui.columns(5, |cols| {
+                    cols[0].vertical_centered(|ui| {
+                        if secondary_button(ui, "« -5").clicked() {
+                            r.guess_year = (r.guess_year - 5).max(TL_MIN);
+                        }
+                    });
+                    cols[1].vertical_centered(|ui| {
+                        if secondary_button(ui, "‹ -1").clicked() {
+                            r.guess_year = (r.guess_year - 1).max(TL_MIN);
+                        }
+                    });
+                    cols[2].vertical_centered(|ui| {
+                        ui.label(RichText::new(format!("{}", r.guess_year)).size(42.0).strong().color(ACCENT));
+                    });
+                    cols[3].vertical_centered(|ui| {
+                        if secondary_button(ui, "+1 ›").clicked() {
+                            r.guess_year = (r.guess_year + 1).min(TL_MAX);
+                        }
+                    });
+                    cols[4].vertical_centered(|ui| {
+                        if secondary_button(ui, "+5 »").clicked() {
+                            r.guess_year = (r.guess_year + 5).min(TL_MAX);
+                        }
+                    });
+                });
+            }
+
+            ui.add_space(6.0);
+            timeline_ruler(ui, &mut r.guess_year, if r.submitted { Some(r.actual_year as i32) } else { None });
+            ui.add_space(14.0);
+
+            ui.vertical_centered(|ui| {
                 if !r.submitted {
-                    ui.label(RichText::new(format!("{}", r.guess_year)).size(38.0).strong().color(ACCENT));
-                    ui.add(egui::Slider::new(&mut r.guess_year, 1960..=2026).show_value(false));
-                    ui.add_space(12.0);
                     if accent_button(ui, tr("Lock in Year ✓", "Подтвердить год ✓"), GOOD).clicked() {
                         do_submit = true;
                     }
                 } else {
                     let diff = (r.guess_year - r.actual_year as i32).abs();
+                    let col = if r.points >= 70 { GOOD } else if r.points >= 20 { WARN } else { BAD };
                     ui.label(
                         RichText::new(format!(
-                            "{}: {}  ({}: {}, Δ{diff})  →  +{} {}",
+                            "{}: {}   ·   {}: {} (Δ{diff})   →   +{} {}",
                             tr("Released", "Вышел"),
                             r.actual_year,
                             tr("your guess", "твой ответ"),
@@ -478,7 +661,7 @@ pub fn show_timeline(app: &mut SongfullApp, ui: &mut Ui) {
                         ))
                         .size(18.0)
                         .strong()
-                        .color(if r.points >= 70 { GOOD } else if r.points >= 20 { WARN } else { BAD }),
+                        .color(col),
                     );
                     ui.add_space(12.0);
                     if accent_button(ui, tr("Next track →", "Следующий трек →"), ACCENT).clicked() {

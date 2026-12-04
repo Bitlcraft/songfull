@@ -27,7 +27,9 @@ pub fn resolve(t: &Track, yandex_token: &str) -> Result<Resolved, String> {
     let cp = cache_path(t);
     if let Ok(b) = std::fs::read(&cp) {
         if b.len() > 10_000 {
-            return Ok(Resolved { src: AudioSrc::Bytes(b), enrich: None, full: t.yandex_id.is_some() });
+            // A 30s 128kbps preview is ~480 KB; full MP3s are > 900 KB.
+            let is_full = t.yandex_id.is_some() && b.len() > 900_000;
+            return Ok(Resolved { src: AudioSrc::Bytes(b), enrich: None, full: is_full });
         }
     }
     let store = |b: Vec<u8>| -> Vec<u8> {

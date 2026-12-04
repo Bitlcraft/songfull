@@ -1,13 +1,16 @@
 //! Music Library UI: import from Yandex Music, Spotify, Deezer, Local folders,
-//! Text/CSV; browse & search tracks; edit custom emoji riddles; enrich metadata.
+//! Text/CSV; browse & search tracks; edit custom emoji riddles; manage Guest/Global playlists.
 
-use egui::{RichText, Ui};
+use egui::{Layout, RichText, Ui};
 
 use crate::app::{ImportOutput, SongfullApp};
 use crate::i18n::{tr, tracks_word};
 use crate::model::Source;
 use crate::providers::{deezer, local, spotify, textimport, yandex};
-use crate::ui::{accent_button, card, centered, cover, pill, subtle, title, ACCENT, BAD, DIM, WARN};
+use crate::ui::{
+    accent_button, card, card_min_h, centered, cover, pill, secondary_button, subtle, title, ACCENT, BAD, BORDER, DIM,
+    WARN,
+};
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub enum LibTab {
@@ -26,19 +29,23 @@ pub struct LibraryUi {
     pub paste_name: String,
     pub search: String,
     pub editing_emoji: Option<(usize, String)>,
+    pub confirm_clear: bool,
 }
 
 pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
-    centered(ui, 980.0, |ui| {
+    centered(ui, 1000.0, |ui| {
         ui.horizontal(|ui| {
             title(ui, tr("🎶 Your Music Library", "🎶 Твоя Медиатека"));
             pill(ui, &tracks_word(app.lib.tracks.len()), ACCENT);
             pill(ui, &format!("{} {}", app.lib.artists().len(), tr("artists", "артистов")), DIM);
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let enriching = app.enrich_job.is_some();
                 if ui
-                    .add_enabled(!enriching && !app.lib.tracks.is_empty(), egui::Button::new(tr("✨ Enrich covers/years", "✨ Обогатить обложки/годы")))
+                    .add_enabled(
+                        !enriching && !app.lib.tracks.is_empty(),
+                        egui::Button::new(tr("✨ Enrich metadata", "✨ Обогатить")),
+                    )
                     .on_hover_text(tr("Fetches missing covers, years & genres via Deezer/iTunes", "Догружает обложки, годы и жанры через Deezer/iTunes"))
                     .clicked()
                 {
@@ -50,7 +57,6 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
             });
         });
 
-        // Active background job banner
         if app.import_job.is_some() || app.enrich_job.is_some() {
             ui.add_space(6.0);
             card(ui, |ui| {
@@ -73,7 +79,7 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                 (LibTab::Tracks, tr("🎵 Tracks", "🎵 Треки")),
                 (LibTab::Playlists, tr("📁 Playlists", "📁 Плейлисты")),
             ] {
-                if ui.selectable_label(app.lib_ui.tab == t, RichText::new(lbl).size(15.5).strong()).clicked() {
+                if ui.selectable_label(app.lib_ui.tab == t, RichText::new(lbl).size(15.0).strong()).clicked() {
                     app.lib_ui.tab = t;
                 }
             }
@@ -91,20 +97,18 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
 fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
     let busy = app.import_job.is_some();
 
-    // 1. Yandex Music
+    // 1. Yandex Music (overflow-free right_to_left button-first rows)
     card(ui, |ui| {
         ui.horizontal(|ui| {
             pill(ui, "YANDEX MUSIC", Source::Yandex.color());
-            ui.label(RichText::new(tr("Full MP3 intros + Likes + Playlists + Links", "Полные MP3-интро + Мне нравится + Плейлисты + Ссылки")).strong());
+            ui.label(RichText::new(tr("Full MP3 intros · Likes · Own & Saved Playlists · Share Links", "Полные MP3-интро · Мне нравится · Свои и чужие плейлисты · Ссылки")).strong());
         });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(tr("OAuth Token:", "OAuth-токен:"));
-            ui.add(egui::TextEdit::singleline(&mut app.settings.yandex_token).password(true).desired_width(360.0));
-            if ui.button(tr("🔑 Get token", "🔑 Получить токен")).clicked() {
-                let _ = open::that(yandex::TOKEN_URL);
-            }
-            if ui.add_enabled(!busy && !app.settings.yandex_token.trim().is_empty(), egui::Button::new(tr("⬇ Sync My Library", "⬇ Синхронизировать"))).clicked() {
+        ui.add_space(8.0);
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add_enabled(!busy && !app.settings.yandex_token.trim().is_empty(), egui::Button::new(tr("⬇ Sync", "⬇ Синхр.")))
+                .clicked()
+            {
                 let tok = yandex::clean_token(&app.settings.yandex_token);
                 app.settings.yandex_token = tok.clone();
                 app.save_all();
@@ -125,16 +129,22 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
                     Ok(ImportOutput { lists, spotify_refresh: None })
                 });
             }
+            if ui.button(tr("🔑 Token", "🔑 Токен")).clicked() {
+                let _ = open::that(yandex::TOKEN_URL);
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut app.settings.yandex_token)
+                    .password(true)
+                    .desired_width(ui.available_width())
+                    .hint_text(tr("Paste Yandex OAuth token or redirect URL…", "Вставь OAuth-токен Яндекса или ссылку после входа…")),
+            );
         });
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(tr("Or paste link:", "Или ссылка:"));
-            ui.add(
-                egui::TextEdit::singleline(&mut app.lib_ui.yandex_link)
-                    .desired_width(420.0)
-                    .hint_text("https://music.yandex.ru/users/.../playlists/... / album / artist"),
-            );
-            if ui.add_enabled(!busy && !app.lib_ui.yandex_link.trim().is_empty(), egui::Button::new(tr("Import Link", "Импорт"))).clicked() {
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add_enabled(!busy && !app.lib_ui.yandex_link.trim().is_empty(), egui::Button::new(tr("Import Link", "Импорт ссылки")))
+                .clicked()
+            {
                 let link = app.lib_ui.yandex_link.trim().to_string();
                 let tok = yandex::clean_token(&app.settings.yandex_token);
                 app.spawn_import("Yandex link…", move |st| {
@@ -150,6 +160,11 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
                     })
                 });
             }
+            ui.add(
+                egui::TextEdit::singleline(&mut app.lib_ui.yandex_link)
+                    .desired_width(ui.available_width())
+                    .hint_text("https://music.yandex.ru/playlists/lk.... | users/.../playlists/... | album/... | artist/..."),
+            );
         });
     });
 
@@ -170,11 +185,12 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
             ),
         );
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label("Client ID:");
-            ui.add(egui::TextEdit::singleline(&mut app.settings.spotify_client_id).desired_width(300.0));
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             let has_id = !app.settings.spotify_client_id.trim().is_empty();
-            if ui.add_enabled(!busy && has_id, egui::Button::new(tr("🎧 Login & Sync Spotify", "🎧 Войти и синхронизировать"))).clicked() {
+            if ui
+                .add_enabled(!busy && has_id, egui::Button::new(tr("🎧 Login & Sync", "🎧 Войти и синхр.")))
+                .clicked()
+            {
                 let cid = app.settings.spotify_client_id.trim().to_string();
                 let ref_tok = app.settings.spotify_refresh.clone();
                 app.save_all();
@@ -204,46 +220,59 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
                     Ok(ImportOutput { lists, spotify_refresh: Some(tok.refresh) })
                 });
             }
+            ui.add(
+                egui::TextEdit::singleline(&mut app.settings.spotify_client_id)
+                    .desired_width(ui.available_width())
+                    .hint_text("Spotify Client ID…"),
+            );
         });
     });
 
     ui.add_space(10.0);
 
-    // 3. Deezer + Local Folder side by side
+    // 3. Deezer + Local Folder (equal height cards!)
     ui.columns(2, |cols| {
-        card(&mut cols[0], |ui| {
+        card_min_h(&mut cols[0], 145.0, |ui| {
             ui.horizontal(|ui| {
                 pill(ui, "DEEZER", Source::Deezer.color());
                 ui.label(RichText::new(tr("No auth needed!", "Без авторизации!")).strong());
             });
-            subtle(ui, tr("Paste a playlist/album/artist URL or your Deezer User ID.", "Вставь ссылку на плейлист/альбом/артиста или свой User ID."));
-            ui.add_space(6.0);
-            ui.add(egui::TextEdit::singleline(&mut app.lib_ui.deezer_link).desired_width(ui.available_width()).hint_text("https://www.deezer.com/playlist/... or User ID"));
-            ui.add_space(6.0);
-            if ui.add_enabled(!busy && !app.lib_ui.deezer_link.trim().is_empty(), egui::Button::new(tr("⬇ Import Deezer", "⬇ Импорт Deezer"))).clicked() {
-                let link = app.lib_ui.deezer_link.trim().to_string();
-                app.spawn_import("Deezer…", move |st| {
-                    let cb = |s: String| {
-                        if let Ok(mut g) = st.lock() {
-                            *g = s;
-                        }
-                    };
-                    let res = deezer::import_link(&link, &cb)?;
-                    Ok(ImportOutput {
-                        lists: res.into_iter().map(|(n, t)| (n, Source::Deezer, t)).collect(),
-                        spotify_refresh: None,
-                    })
-                });
-            }
+            subtle(ui, tr("Paste a playlist/album/artist URL or User ID.", "Вставь ссылку на плейлист/альбом/артиста или User ID."));
+            ui.add_space(8.0);
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(!busy && !app.lib_ui.deezer_link.trim().is_empty(), egui::Button::new(tr("⬇ Import", "⬇ Импорт")))
+                    .clicked()
+                {
+                    let link = app.lib_ui.deezer_link.trim().to_string();
+                    app.spawn_import("Deezer…", move |st| {
+                        let cb = |s: String| {
+                            if let Ok(mut g) = st.lock() {
+                                *g = s;
+                            }
+                        };
+                        let res = deezer::import_link(&link, &cb)?;
+                        Ok(ImportOutput {
+                            lists: res.into_iter().map(|(n, t)| (n, Source::Deezer, t)).collect(),
+                            spotify_refresh: None,
+                        })
+                    });
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.lib_ui.deezer_link)
+                        .desired_width(ui.available_width())
+                        .hint_text("deezer.com/playlist/... or ID"),
+                );
+            });
         });
 
-        card(&mut cols[1], |ui| {
+        card_min_h(&mut cols[1], 145.0, |ui| {
             ui.horizontal(|ui| {
                 pill(ui, "LOCAL FILES", Source::Local.color());
                 ui.label(RichText::new("MP3 / FLAC / OGG / WAV / M4A").strong());
             });
             subtle(ui, tr("Scan any folder on your PC — plays real intros offline!", "Просканируй папку с музыкой — играет реальные интро офлайн!"));
-            ui.add_space(16.0);
+            ui.add_space(10.0);
             if accent_button(ui, tr("📂 Choose Music Folder", "📂 Выбрать папку с музыкой"), Source::Local.color()).clicked() && !busy {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     let name = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Local".into());
@@ -263,18 +292,17 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
 
     ui.add_space(10.0);
 
-    // 4. Text / CSV import (Apple Music, YouTube Music, VK, Exportify, etc.)
+    // 4. Text / CSV import
     card(ui, |ui| {
         ui.horizontal(|ui| {
             pill(ui, "CSV / TXT", Source::Import.color());
             ui.label(RichText::new(tr("Universal Import (Apple Music, YouTube Music, VK, Exportify)", "Универсальный импорт (Apple Music, YouTube Music, VK, CSV)")).strong());
         });
-        subtle(ui, tr("Paste 'Artist - Title' lines or load a CSV file.", "Вставь строки «Артист - Название» или загрузи CSV-файл."));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(tr("Playlist name:", "Название плейлиста:"));
+            ui.label(tr("Playlist name:", "Название:"));
             ui.add(egui::TextEdit::singleline(&mut app.lib_ui.paste_name).desired_width(220.0).hint_text("My Mix"));
-            if ui.button(tr("📄 Load CSV/TXT file", "📄 Загрузить файл")).clicked() {
+            if secondary_button(ui, tr("📄 Load CSV/TXT file", "📄 Загрузить файл")).clicked() {
                 if let Some(path) = rfd::FileDialog::new().add_filter("CSV/TXT", &["csv", "txt"]).pick_file() {
                     if let Ok(txt) = std::fs::read_to_string(&path) {
                         app.lib_ui.paste_text = txt;
@@ -288,12 +316,12 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
         ui.add_space(4.0);
         ui.add(
             egui::TextEdit::multiline(&mut app.lib_ui.paste_text)
-                .desired_rows(4)
+                .desired_rows(3)
                 .desired_width(ui.available_width())
                 .hint_text("Daft Punk - Instant Crush\nКино - Группа крови"),
         );
         ui.add_space(6.0);
-        if ui.button(tr("➕ Import Tracks", "➕ Импортировать треки")).clicked() && !app.lib_ui.paste_text.trim().is_empty() {
+        if accent_button(ui, tr("➕ Import Tracks", "➕ Импортировать треки"), ACCENT).clicked() && !app.lib_ui.paste_text.trim().is_empty() {
             let tracks = textimport::parse(&app.lib_ui.paste_text);
             let (ids, st) = app.lib.merge(tracks);
             let pname = if app.lib_ui.paste_name.trim().is_empty() {
@@ -312,17 +340,37 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
 }
 
 fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
+    let unplayable_cnt = app.lib.tracks.iter().filter(|t| t.unplayable).count();
     ui.horizontal(|ui| {
         ui.add(
             egui::TextEdit::singleline(&mut app.lib_ui.search)
-                .desired_width(360.0)
+                .desired_width(340.0)
                 .hint_text(tr("Search your library…", "Поиск по медиатеке…")),
         );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if !app.lib.tracks.is_empty() && ui.button(RichText::new(tr("🗑 Clear Library", "🗑 Очистить")).color(BAD)).clicked() {
-                app.lib = Default::default();
-                app.lib.dirty = true;
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if !app.lib.tracks.is_empty() {
+                if app.lib_ui.confirm_clear {
+                    if ui.button(RichText::new(tr("Confirm Clear?", "Точно очистить?")).color(BAD).strong()).clicked() {
+                        app.lib = Default::default();
+                        app.lib.dirty = true;
+                        app.lib_ui.confirm_clear = false;
+                        app.save_all();
+                    }
+                    if ui.button(tr("Cancel", "Отмена")).clicked() {
+                        app.lib_ui.confirm_clear = false;
+                    }
+                } else if ui.button(RichText::new(tr("🗑 Clear Library", "🗑 Очистить")).color(BAD)).clicked() {
+                    app.lib_ui.confirm_clear = true;
+                }
+            }
+            if unplayable_cnt > 0
+                && ui
+                    .button(format!("🔄 {} ({unplayable_cnt})", tr("Retry NO AUDIO", "Сбросить NO AUDIO")))
+                    .clicked()
+            {
+                let n = app.lib.reset_unplayable();
                 app.save_all();
+                app.toast(format!("{} {n}", tr("Reset audio flags for", "Сброшены флаги аудио для")), true);
             }
         });
     });
@@ -342,14 +390,22 @@ fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
     let mut remove_idx = None;
     let mut save_emoji: Option<(usize, String)> = None;
 
-    for idx in indices {
-        let t = app.lib.tracks[idx].clone();
-        card(ui, |ui| {
+    card(ui, |ui| {
+        for (row_i, idx) in indices.into_iter().enumerate() {
+            if row_i > 0 {
+                let r = ui.available_rect_before_wrap();
+                ui.painter().line_segment(
+                    [egui::Pos2::new(r.left(), r.top()), egui::Pos2::new(r.right(), r.top())],
+                    egui::Stroke::new(1.0_f32, BORDER),
+                );
+                ui.add_space(4.0);
+            }
+            let t = app.lib.tracks[idx].clone();
             ui.horizontal(|ui| {
-                cover(ui, &mut app.images, t.cover.as_deref(), 42.0, &t.id);
+                cover(ui, &mut app.images, t.cover.as_deref(), 40.0, &t.id);
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&t.title).strong());
+                        ui.add(egui::Label::new(RichText::new(&t.title).strong()).truncate());
                         pill(ui, t.source.label(), t.source.color());
                         if let Some(y) = t.year {
                             pill(ui, &y.to_string(), DIM);
@@ -361,10 +417,21 @@ fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
                             pill(ui, "NO AUDIO", BAD);
                         }
                     });
-                    subtle(ui, &format!("{}{}", t.artist(), t.genre.as_ref().map(|g| format!(" · {g}")).unwrap_or_default()));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{}{}",
+                                t.artist(),
+                                t.genre.as_ref().map(|g| format!(" · {g}")).unwrap_or_default()
+                            ))
+                            .size(12.5)
+                            .color(DIM),
+                        )
+                        .truncate(),
+                    );
                 });
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("🗑").clicked() {
                         remove_idx = Some(idx);
                     }
@@ -376,7 +443,6 @@ fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
 
             if let Some((eidx, buf)) = &mut app.lib_ui.editing_emoji {
                 if *eidx == idx {
-                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.label("Emoji:");
                         ui.text_edit_singleline(buf);
@@ -386,9 +452,9 @@ fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
                     });
                 }
             }
-        });
-        ui.add_space(4.0);
-    }
+            ui.add_space(4.0);
+        }
+    });
 
     if let Some((idx, val)) = save_emoji {
         app.lib.tracks[idx].emoji = if val.trim().is_empty() { None } else { Some(val.trim().to_string()) };
@@ -407,17 +473,37 @@ fn show_playlists(app: &mut SongfullApp, ui: &mut Ui) {
         subtle(ui, tr("No playlists yet. Import from Yandex, Spotify, Deezer, or a local folder!", "Плейлистов пока нет."));
         return;
     }
+    subtle(
+        ui,
+        tr(
+            "Tip: Uncheck «Global» on playlists from other users so their tracks don't appear in your Daily / Blitz / Survival runs.",
+            "Совет: сними галочку «В общей базе» у чужих плейлистов — тогда их треки не попадут в твой Дейлик, Блиц и Выживание.",
+        ),
+    );
+    ui.add_space(8.0);
+
     let mut del = None;
-    for (i, p) in app.lib.playlists.iter().enumerate() {
-        let cnt = app.lib.playlist_indices(p).len();
+    let mut dirty = false;
+    for i in 0..app.lib.playlists.len() {
+        let cnt = app.lib.playlist_indices(&app.lib.playlists[i]).len();
+        let p = &mut app.lib.playlists[i];
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&p.name).size(16.0).strong());
+                ui.add(egui::Label::new(RichText::new(&p.name).size(15.5).strong()).truncate());
                 pill(ui, p.source.label(), p.source.color());
                 pill(ui, &tracks_word(cnt), DIM);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("🗑").clicked() {
                         del = Some(i);
+                    }
+                    if ui
+                        .checkbox(&mut p.in_global, tr("In global pool", "В общей базе"))
+                        .changed()
+                    {
+                        dirty = true;
+                    }
+                    if !p.in_global {
+                        pill(ui, tr("Guest only", "Только отдельно"), WARN);
                     }
                 });
             });
@@ -426,6 +512,9 @@ fn show_playlists(app: &mut SongfullApp, ui: &mut Ui) {
     }
     if let Some(i) = del {
         app.lib.playlists.remove(i);
+        dirty = true;
+    }
+    if dirty {
         app.lib.dirty = true;
         app.save_all();
     }

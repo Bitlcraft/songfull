@@ -1,30 +1,36 @@
 //! Online & Party hub + Pure-Rust TCP 1v1 Duel UI.
 
-use egui::{Color32, Key, RichText, Ui, Vec2};
+use egui::{Key, Layout, RichText, Ui, Vec2};
 
 use crate::app::{Screen, SetupKind, SongfullApp};
 use crate::game::{Format, STAGES};
 use crate::i18n::tr;
 use crate::net::{rank_name, DuelPhase, DuelSession};
-use crate::ui::{accent_button, back_button, card, centered, pill, play_button, stage_bar, subtle, title, ACCENT, ACCENT2, BAD, CARD_HI, DIM, GOOD, WARN};
+use crate::ui::{
+    accent_button, back_button, card, card_min_h, centered, equalizer_bars, lite_choice_card, pill, play_button,
+    secondary_button, stage_bar, subtle, title, ACCENT, ACCENT2, BAD, DIM, GOOD, WARN,
+};
+
+const OPT_KEYS: [Key; 4] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
 
 pub struct DuelUi {
     pub format: Format,
     pub rounds: usize,
+    pub playlist_id: Option<String>,
 }
 
 impl Default for DuelUi {
     fn default() -> Self {
-        Self { format: Format::Lite, rounds: 7 }
+        Self { format: Format::Lite, rounds: 7, playlist_id: None }
     }
 }
 
 pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
-    centered(ui, 880.0, |ui| {
+    centered(ui, 900.0, |ui| {
         let (rank, rcol) = rank_name(app.profile.elo);
         ui.horizontal(|ui| {
             title(ui, tr("⚔ Online Duels & Party", "⚔ Онлайн-дуэли и Вечеринка"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 pill(ui, &format!("{rank} · {} Elo", app.profile.elo), rcol);
                 pill(ui, &format!("W {} / L {}", app.profile.duel_wins, app.profile.duel_losses), DIM);
             });
@@ -40,9 +46,9 @@ pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
 
         ui.columns(2, |cols| {
             // Host card
-            card(&mut cols[0], |ui| {
-                ui.label(RichText::new(tr("🏠 Host 1v1 Duel", "🏠 Создать дуэль 1v1")).size(20.0).strong());
-                subtle(ui, tr("Uses tracks from your library.", "Использует треки из твоей медиатеки."));
+            card_min_h(&mut cols[0], 240.0, |ui| {
+                ui.label(RichText::new(tr("🏠 Host 1v1 Duel", "🏠 Создать дуэль 1v1")).size(19.0).strong());
+                subtle(ui, tr("Uses tracks from your library or chosen playlist.", "Использует треки из твоей базы или плейлиста."));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.label(tr("Format:", "Формат:"));
@@ -54,17 +60,49 @@ pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
                 });
                 ui.horizontal(|ui| {
                     ui.label(tr("Rounds:", "Раундов:"));
-                    ui.add(egui::Slider::new(&mut app.duel_ui.rounds, 3..=15));
+                    ui.scope(|ui| {
+                        ui.spacing_mut().slider_width = 160.0;
+                        ui.add(egui::Slider::new(&mut app.duel_ui.rounds, 3..=15));
+                    });
                 });
                 ui.horizontal(|ui| {
                     ui.label(tr("Port:", "Порт:"));
                     ui.add(egui::DragValue::new(&mut app.settings.duel_port).range(1024..=65535));
                 });
+                if !app.lib.playlists.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("Source:", "Источник:"));
+                        let cur_name = app
+                            .duel_ui
+                            .playlist_id
+                            .as_deref()
+                            .and_then(|id| app.lib.playlists.iter().find(|p| p.id == id))
+                            .map(|p| p.name.as_str())
+                            .unwrap_or_else(|| tr("Entire Library", "Вся медиатека"));
+                        egui::ComboBox::from_id_salt("duel_src").selected_text(cur_name).show_ui(ui, |ui| {
+                            if ui.selectable_label(app.duel_ui.playlist_id.is_none(), tr("Entire Library", "Вся медиатека")).clicked() {
+                                app.duel_ui.playlist_id = None;
+                            }
+                            for p in &app.lib.playlists {
+                                let sel = app.duel_ui.playlist_id.as_deref() == Some(p.id.as_str());
+                                if ui.selectable_label(sel, &p.name).clicked() {
+                                    app.duel_ui.playlist_id = Some(p.id.clone());
+                                }
+                            }
+                        });
+                    });
+                }
                 ui.add_space(10.0);
                 if accent_button(ui, tr("⚔ Create Room", "⚔ Создать комнату"), ACCENT).clicked() {
-                    let pool = app.lib.playable();
+                    let pool = app
+                        .duel_ui
+                        .playlist_id
+                        .as_deref()
+                        .and_then(|id| app.lib.playlists.iter().find(|p| p.id == id))
+                        .map(|p| app.lib.playlist_indices(p))
+                        .unwrap_or_else(|| app.lib.playable());
                     if pool.len() < 4 {
-                        app.toast(tr("Need at least 4 tracks in library", "Нужно минимум 4 трека в медиатеке"), false);
+                        app.toast(tr("Need at least 4 tracks in selection", "Нужно минимум 4 трека в подборке"), false);
                     } else {
                         let d = DuelSession::host(
                             app.nickname(),
@@ -81,15 +119,13 @@ pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
             });
 
             // Join card
-            card(&mut cols[1], |ui| {
-                ui.label(RichText::new(tr("🔗 Join Duel", "🔗 Войти в дуэль")).size(20.0).strong());
+            card_min_h(&mut cols[1], 240.0, |ui| {
+                ui.label(RichText::new(tr("🔗 Join Duel", "🔗 Войти в дуэль")).size(19.0).strong());
                 subtle(ui, tr("Enter host's IP:Port (no local library needed!).", "Введи IP:Порт хоста (своя библиотека не нужна!)."));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label("IP:Port:");
-                    ui.text_edit_singleline(&mut app.settings.duel_addr);
-                });
-                ui.add_space(34.0);
+                ui.add_space(12.0);
+                ui.label("IP:Port:");
+                ui.add(egui::TextEdit::singleline(&mut app.settings.duel_addr).desired_width(ui.available_width()));
+                ui.add_space(16.0);
                 if accent_button(ui, tr("🔌 Connect", "🔌 Подключиться"), GOOD).clicked() {
                     let addr = app.settings.duel_addr.trim().to_string();
                     let d = DuelSession::join(app.nickname(), app.profile.elo, addr);
@@ -100,14 +136,13 @@ pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
         });
 
         ui.add_space(16.0);
-        // Party Hotseat shortcut
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(tr("🎉 Local Party Hotseat (2–8 Players)", "🎉 Вечеринка на одном ПК (2–8 игроков)")).size(19.0).strong());
+                    ui.label(RichText::new(tr("🎉 Local Party Hotseat (2–8 Players)", "🎉 Вечеринка на одном ПК (2–8 игроков)")).size(18.0).strong());
                     subtle(ui, tr("Play together in the same room using keyboard buzzers 1..8.", "Играйте компанией за одним экраном с кнопками 1..8."));
                 });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if accent_button(ui, tr("Setup Party →", "Настроить →"), ACCENT2).clicked() {
                         app.screen = Screen::Setup(SetupKind::Party);
                     }
@@ -138,11 +173,10 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
             return;
         };
 
-        // Score header
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{} ({}) : {}", d.my_name, d.my_elo, d.my_score)).size(18.0).strong().color(ACCENT));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     let opp = if d.opp_name.is_empty() { "..." } else { &d.opp_name };
                     ui.label(RichText::new(format!("{} : {} ({})", d.opp_score, opp, d.opp_elo)).size(18.0).strong().color(ACCENT2));
                 });
@@ -160,7 +194,8 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                         ui.add_space(8.0);
                         ui.label(RichText::new(tr("Waiting for opponent…", "Ожидание соперника…")).size(19.0).strong());
                         ui.label(RichText::new(&addr).size(24.0).strong().color(GOOD));
-                        if ui.button(tr("📋 Copy address", "📋 Скопировать адрес")).clicked() {
+                        ui.add_space(8.0);
+                        if secondary_button(ui, tr("📋 Copy address", "📋 Скопировать адрес")).clicked() {
                             ui.ctx().copy_text(addr);
                         }
                     });
@@ -208,7 +243,17 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                 let playing = app.player.is_playing_tag("duel");
                 let prog = if playing { app.player.progress().map(|(e, _)| e) } else { None };
 
+                // Hotkeys 1..4 for Lite
+                if fmt == Format::Lite && my_done.is_none() && !ui.ctx().wants_keyboard_input() {
+                    for i in 0..options.len().min(4) {
+                        if !disabled.contains(&i) && ui.input(|inp| inp.key_pressed(OPT_KEYS[i])) {
+                            d.submit_option(i);
+                        }
+                    }
+                }
+
                 card(ui, |ui| {
+                    let bar_w = ui.available_width();
                     ui.vertical_centered(|ui| {
                         pill(ui, &format!("Round {}/{}", r_index + 1, total_rounds), ACCENT);
                         ui.add_space(8.0);
@@ -219,9 +264,10 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                                 play_req = Some((STAGES[stage.min(5)], fmt == Format::Reverse));
                             }
                         }
-                        ui.add_space(8.0);
-                        stage_bar(ui, &STAGES, stage, prog, 620.0_f32.min(ui.available_width()));
+                        equalizer_bars(ui, playing, 240.0, 24.0);
                     });
+                    ui.add_space(6.0);
+                    stage_bar(ui, &STAGES, stage, prog, bar_w);
 
                     ui.add_space(12.0);
                     if let Some((ok, pts)) = my_done {
@@ -230,7 +276,7 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                                 RichText::new(if ok {
                                     format!("✓ {} (+{pts})", tr("You guessed it!", "Ты угадал!"))
                                 } else {
-                                    format!("✗ {}", tr("You missed", "Не угадано"))
+                                    format!("✕ {}", tr("You missed", "Не угадано"))
                                 })
                                 .size(19.0)
                                 .strong()
@@ -242,19 +288,13 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                         });
                     } else if fmt == Format::Lite {
                         let mut pick = None;
-                        egui::Grid::new("duel_opts").num_columns(2).spacing(Vec2::splat(10.0)).show(ui, |ui| {
-                            let bw = (ui.available_width() - 10.0) / 2.0;
+                        let gap = 10.0;
+                        let bw = ((ui.available_width() - gap) / 2.0).max(120.0);
+                        egui::Grid::new("duel_opts").num_columns(2).spacing(Vec2::splat(gap)).show(ui, |ui| {
                             for (i, opt) in options.iter().enumerate() {
                                 let dis = disabled.contains(&i);
-                                if ui
-                                    .add_enabled(
-                                        !dis,
-                                        egui::Button::new(RichText::new(opt).size(14.0).color(if dis { DIM } else { Color32::WHITE }))
-                                            .fill(if dis { BAD.linear_multiply(0.18) } else { CARD_HI })
-                                            .min_size(Vec2::new(bw, 54.0)),
-                                    )
-                                    .clicked()
-                                {
+                                let (art, tit) = opt.split_once(" — ").unwrap_or(("", opt.as_str()));
+                                if lite_choice_card(ui, tit, art, bw, i + 1, dis) {
                                     pick = Some(i);
                                 }
                                 if i % 2 == 1 {
@@ -267,16 +307,17 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                         }
                     } else {
                         let mut sub = false;
-                        ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if accent_button(ui, tr("Submit", "Ответить"), ACCENT).clicked() {
+                                sub = true;
+                            }
                             let resp = ui.add(
                                 egui::TextEdit::singleline(&mut d.input)
-                                    .desired_width(ui.available_width() - 120.0)
+                                    .desired_width(ui.available_width())
+                                    .margin(egui::Margin::symmetric(12, 9))
                                     .hint_text(tr("Type song title…", "Введи название трека…")),
                             );
                             if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                sub = true;
-                            }
-                            if accent_button(ui, tr("Submit", "Ответить"), ACCENT).clicked() {
                                 sub = true;
                             }
                         });
@@ -287,7 +328,7 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
 
                     if my_done.is_none() {
                         ui.add_space(10.0);
-                        if ui.button(tr("⏭ Skip (+seconds)", "⏭ Пропустить (+сек)")).clicked() {
+                        if secondary_button(ui, tr("⏭ Skip (+seconds)", "⏭ Пропустить (+сек)")).clicked() {
                             d.skip();
                         }
                     }
@@ -300,10 +341,10 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
                             ui.label(RichText::new(format!("{} — {}", r.answer_artist, r.answer_title)).size(22.0).strong());
                             ui.add_space(8.0);
                             if let Some((ok, pts)) = r.my_done {
-                                ui.label(format!("{}: {} (+{pts})", d.my_name, if ok { "✓" } else { "✗" }));
+                                ui.label(format!("{}: {} (+{pts})", d.my_name, if ok { "✓" } else { "✕" }));
                             }
                             if let Some((ok, pts)) = r.opp_done {
-                                ui.label(format!("{}: {} (+{pts})", d.opp_name, if ok { "✓" } else { "✗" }));
+                                ui.label(format!("{}: {} (+{pts})", d.opp_name, if ok { "✓" } else { "✕" }));
                             }
                             ui.add_space(12.0);
                             if d.is_host {
@@ -343,6 +384,7 @@ pub fn show_duel(app: &mut SongfullApp, ui: &mut Ui) {
             DuelPhase::Error(e) => {
                 card(ui, |ui| {
                     ui.label(RichText::new(format!("⚠ {e}")).color(BAD));
+                    ui.add_space(8.0);
                     if accent_button(ui, tr("Back", "Назад"), ACCENT).clicked() {
                         leave = true;
                     }
