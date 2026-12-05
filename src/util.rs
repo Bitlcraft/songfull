@@ -124,14 +124,77 @@ pub fn similarity(a: &str, b: &str) -> f32 {
     lev.max(sub).max(jac)
 }
 
+/// Detect HTTP/HTTPS proxy from env vars or Windows Internet Settings (Clash/v2ray/VPN).
+fn detect_proxy() -> Option<String> {
+    for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Ok(v) = std::env::var(k) {
+            let v = v.trim();
+            if !v.is_empty() {
+                return Some(if v.contains("://") { v.to_string() } else { format!("http://{v}") });
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                "/v",
+                "ProxyEnable",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let enabled = String::from_utf8_lossy(&out.stdout).contains("0x1");
+        if !enabled {
+            return None;
+        }
+        let out = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                "/v",
+                "ProxyServer",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            if line.contains("ProxyServer") {
+                if let Some(raw) = line.split_whitespace().last() {
+                    // Handle "http=127.0.0.1:7897;https=127.0.0.1:7897" or bare "127.0.0.1:7897"
+                    let addr = raw
+                        .split(';')
+                        .find_map(|part| part.strip_prefix("https=").or_else(|| part.strip_prefix("http=")))
+                        .unwrap_or(raw)
+                        .trim();
+                    if !addr.is_empty() {
+                        return Some(if addr.contains("://") { addr.to_string() } else { format!("http://{addr}") });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
+        let mut b = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
             .timeout(Duration::from_secs(40))
-            .user_agent("Songfull/0.1 (+https://github.com/Bitlcraft/songfull)")
-            .build()
+            .user_agent("Songfull/0.3 (+https://github.com/Bitlcraft/songfull)");
+        if let Some(p) = detect_proxy() {
+            if let Ok(proxy) = ureq::Proxy::new(&p) {
+                b = b.proxy(proxy);
+            }
+        }
+        b.build()
     })
 }
 

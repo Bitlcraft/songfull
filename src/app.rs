@@ -227,7 +227,19 @@ impl SongfullApp {
             return;
         }
         let mut tracks = eligible.clone();
-        tracks.shuffle(&mut rand::thread_rng());
+        let mut rng = rand::thread_rng();
+        if format == Format::Emoji {
+            // Prioritize tracks with genuine title-word emoji riddles before fallback tracks
+            let (mut strong, mut rest): (Vec<usize>, Vec<usize>) = tracks
+                .into_iter()
+                .partition(|&i| crate::emoji::riddle(&self.lib.tracks[i]).is_some());
+            strong.shuffle(&mut rng);
+            rest.shuffle(&mut rng);
+            strong.extend(rest);
+            tracks = strong;
+        } else {
+            tracks.shuffle(&mut rng);
+        }
         if !matches!(kind, Kind::Blitz | Kind::Survival) {
             tracks.truncate(count.min(tracks.len()));
         }
@@ -468,24 +480,29 @@ impl eframe::App for SongfullApp {
             self.save_all();
         }
 
-        // Top navigation bar with subtle bottom border & smart active tab highlight
+        // Stitch Top Navigation Bar: brand badge left, underline tabs center-left, pill controls right
         let nav_resp = egui::TopBottomPanel::top("nav")
-            .frame(egui::Frame::default().fill(ui::PANEL).inner_margin(egui::Margin::symmetric(20, 10)))
+            .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::symmetric(24, 12)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
+                    // Brand icon + wordmark
+                    let (brect, bresp) = ui.allocate_exact_size(egui::Vec2::new(28.0, 28.0), egui::Sense::click());
+                    let bp = ui.painter();
+                    bp.rect_filled(brect, egui::CornerRadius::same(8), ui::alpha(ui::ACCENT, 40));
+                    bp.rect_stroke(brect, egui::CornerRadius::same(8), egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 110)), egui::StrokeKind::Inside);
+                    bp.text(brect.center(), egui::Align2::CENTER_CENTER, "♫", egui::FontId::proportional(15.0), ui::ACCENT);
+                    let wresp = ui
                         .add(
-                            egui::Button::new(egui::RichText::new("♫ SONGFULL").size(19.0).strong().color(ui::ACCENT))
+                            egui::Button::new(egui::RichText::new("SONGFULL").size(16.5).strong().color(ui::TEXT))
                                 .fill(egui::Color32::TRANSPARENT)
                                 .stroke(egui::Stroke::NONE),
                         )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if bresp.clicked() || wresp.clicked() {
                         self.player.stop();
                         self.screen = Screen::Home;
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(28.0);
 
                     let active_tab = match &self.screen {
                         Screen::Home => Screen::Home,
@@ -504,14 +521,14 @@ impl eframe::App for SongfullApp {
                     let tabs = [
                         (Screen::Home, tr("Home", "Главная")),
                         (Screen::Solo, tr("Solo", "Соло")),
-                        (Screen::Online, tr("Online & Party", "Онлайн / Пати")),
+                        (Screen::Online, tr("Online", "Онлайн")),
                         (Screen::Library, tr("Library", "Медиатека")),
                         (Screen::Profile, tr("Profile", "Профиль")),
                     ];
                     for (sc, label) in tabs {
                         let active = active_tab == sc;
                         let txt = if sc == Screen::Library {
-                            format!("{label} · {}", self.lib.tracks.len())
+                            format!("{label} {}", self.lib.tracks.len())
                         } else {
                             label.to_string()
                         };
@@ -521,14 +538,20 @@ impl eframe::App for SongfullApp {
                                     egui::RichText::new(txt)
                                         .size(14.0)
                                         .strong()
-                                        .color(if active { egui::Color32::WHITE } else { ui::DIM }),
+                                        .color(if active { ui::TEXT } else { ui::DIM }),
                                 )
-                                .fill(if active { ui::ACCENT } else { egui::Color32::TRANSPARENT })
+                                .fill(egui::Color32::TRANSPARENT)
                                 .stroke(egui::Stroke::NONE)
-                                .corner_radius(egui::CornerRadius::same(10))
-                                .min_size(egui::Vec2::new(0.0, 32.0)),
+                                .min_size(egui::Vec2::new(0.0, 30.0)),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if active {
+                            let r = resp.rect;
+                            ui.painter().line_segment(
+                                [egui::Pos2::new(r.left() + 8.0, r.bottom()), egui::Pos2::new(r.right() - 8.0, r.bottom())],
+                                egui::Stroke::new(2.0_f32, ui::ACCENT),
+                            );
+                        }
                         if resp.clicked() {
                             self.player.stop();
                             self.screen = sc;
@@ -536,13 +559,31 @@ impl eframe::App for SongfullApp {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Language toggle
-                        let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "🇷🇺 RU" } else { "🇬🇧 EN" };
+                        // Stitch Level pill with emerald dot
+                        let (lvl, _, _) = self.profile.level();
+                        egui::Frame::default()
+                            .fill(ui::alpha(ui::ACCENT, 28))
+                            .stroke(egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 90)))
+                            .corner_radius(egui::CornerRadius::same(18))
+                            .inner_margin(egui::Margin::symmetric(11, 5))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new("●").size(9.0).color(ui::GOOD));
+                                    ui.label(egui::RichText::new(format!("Lv.{lvl}")).size(12.5).strong().color(ui::TEXT));
+                                });
+                            });
+
+                        // RU/EN pill
+                        let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "RU / EN" } else { "EN / RU" };
                         if ui
                             .add(
-                                egui::Button::new(egui::RichText::new(lang_lbl).size(12.5).strong())
-                                    .min_size(egui::Vec2::new(54.0, 30.0)),
+                                egui::Button::new(egui::RichText::new(lang_lbl).size(11.5).strong().color(ui::DIM))
+                                    .fill(ui::CARD)
+                                    .stroke(egui::Stroke::new(1.0_f32, ui::BORDER))
+                                    .corner_radius(egui::CornerRadius::same(16))
+                                    .min_size(egui::Vec2::new(62.0, 28.0)),
                             )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .clicked()
                         {
                             self.settings.lang = if self.settings.lang == crate::i18n::Lang::Ru {
@@ -553,18 +594,22 @@ impl eframe::App for SongfullApp {
                             set_lang(self.settings.lang);
                             storage::save("settings.json", &self.settings);
                         }
-                        // Compact volume slider
+
+                        // Pill-wrapped compact volume control
                         let mut vol = self.settings.volume;
-                        ui.scope(|ui| {
-                            ui.spacing_mut().slider_width = 68.0;
-                            if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).changed() {
-                                self.settings.volume = vol;
-                                self.player.set_volume(vol);
-                            }
-                            ui.label(egui::RichText::new(if vol <= 0.01 { "🔇" } else { "🔊" }).size(14.0));
-                        });
-                        let (lvl, _, _) = self.profile.level();
-                        ui::pill(ui, &format!("Lv.{lvl} · {} ♫", self.profile.notes), ui::ACCENT);
+                        egui::Frame::default()
+                            .fill(ui::CARD)
+                            .stroke(egui::Stroke::new(1.0_f32, ui::BORDER))
+                            .corner_radius(egui::CornerRadius::same(16))
+                            .inner_margin(egui::Margin::symmetric(10, 4))
+                            .show(ui, |ui| {
+                                ui.spacing_mut().slider_width = 64.0;
+                                if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).changed() {
+                                    self.settings.volume = vol;
+                                    self.player.set_volume(vol);
+                                }
+                                ui.label(egui::RichText::new(if vol <= 0.01 { "🔇" } else { "🔊" }).size(13.0).color(ui::DIM));
+                            });
                     });
                 });
             });

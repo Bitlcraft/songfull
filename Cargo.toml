@@ -1,6 +1,6 @@
 [package]
 name = "songfull"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Guess-the-song game built from YOUR music library (Yandex Music, Spotify, Deezer, local files). Inspired by songless.ru. Pure Rust."
 license = "MIT"

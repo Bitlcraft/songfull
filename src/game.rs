@@ -48,7 +48,7 @@ impl Format {
     }
     pub fn eligible(self, t: &Track) -> bool {
         match self {
-            Format::Emoji => crate::emoji::riddle(t).is_some(),
+            Format::Emoji => true,
             Format::Cover => t.cover.is_some(),
             _ => true,
         }
@@ -203,7 +203,11 @@ pub fn make_round(lib: &Library, track: usize, format: Format, pool: &[usize], r
         attempts: vec![],
         outcome: None,
         points: 0,
-        emoji: if format == Format::Emoji { crate::emoji::riddle(&lib.tracks[track]).unwrap_or_default() } else { String::new() },
+        emoji: if format == Format::Emoji {
+            crate::emoji::riddle_or_fallback(&lib.tracks[track])
+        } else {
+            String::new()
+        },
         start_frac: if random_start { Some(rng.gen_range(0.15..0.75)) } else { None },
         started: Instant::now(),
         lifeline_options: vec![],

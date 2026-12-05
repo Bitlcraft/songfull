@@ -96,6 +96,7 @@ fn track_from(v: &Value) -> Option<Track> {
         source: Source::Deezer,
         deezer_id: Some(id),
         isrc: v["isrc"].as_str().map(String::from),
+        preview_url: v["preview"].as_str().filter(|s| !s.is_empty()).map(String::from),
         ..Default::default()
     })
 }
@@ -140,6 +141,19 @@ pub fn user_playlists(user: &str, status: &dyn Fn(String)) -> Result<Vec<(String
     Ok(out)
 }
 
+pub fn chart_tracks(status: &dyn Fn(String)) -> Result<(String, Vec<Track>), String> {
+    status("Deezer Chart…".into());
+    let v = get_json(&format!("{API}/chart/0/tracks?limit=100"))?;
+    let tracks: Vec<Track> = v["data"]
+        .as_array()
+        .map(|a| a.iter().filter_map(track_from).collect())
+        .unwrap_or_default();
+    if tracks.is_empty() {
+        return Err("Deezer chart returned 0 tracks".into());
+    }
+    Ok(("Deezer Top Chart".into(), tracks))
+}
+
 pub fn playlist(id: &str, status: &dyn Fn(String)) -> Result<(String, Vec<Track>), String> {
     let meta = get_json(&format!("{API}/playlist/{id}"))?;
     if let Some(e) = meta.get("error") {
@@ -178,7 +192,7 @@ pub fn artist_top(id: &str) -> Result<(String, Vec<Track>), String> {
     let meta = get_json(&format!("{API}/artist/{id}"))?;
     let name = meta["name"].as_str().unwrap_or("Deezer artist").to_string();
     let v = get_json(&format!("{API}/artist/{id}/top?limit=50"))?;
-    let tracks = v["data"].as_array().map(|a| a.iter().filter_map(track_from).collect()).unwrap_or_default();
+    let tracks: Vec<Track> = v["data"].as_array().map(|a| a.iter().filter_map(track_from).collect()).unwrap_or_default();
     Ok((name, tracks))
 }
 
