@@ -29,7 +29,9 @@ impl Images {
         }
         self.in_flight += 1;
         let k = key.to_string();
-        let p = Promise::spawn_thread("img", move || load(&k));
+        let p = Promise::spawn_thread("img", move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load(&k))).ok().flatten()
+        });
         self.map.insert(key.to_string(), p);
         None
     }

@@ -6,12 +6,50 @@ use std::path::PathBuf;
 
 use crate::i18n::Lang;
 
+use std::sync::OnceLock;
+
+/// Portable data directory stored right next to the executable: `<exe_dir>/songfull_data/`.
+/// On first run, automatically migrates existing files from the legacy AppData folder if present.
 pub fn data_dir() -> PathBuf {
-    let dir = directories::ProjectDirs::from("com", "Bitlcraft", "Songfull")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("songfull_data"));
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("songfull_data")))
+            .unwrap_or_else(|| PathBuf::from("songfull_data"));
+        let _ = std::fs::create_dir_all(&dir);
+
+        // One-time migration from legacy AppData directory if new folder has no library/profile yet
+        if !dir.join("library.json").exists() && !dir.join("profile.json").exists() {
+            if let Some(legacy) = directories::ProjectDirs::from("com", "Bitlcraft", "Songfull") {
+                let old = legacy.data_dir();
+                if old.exists() && old != dir {
+                    for name in ["library.json", "profile.json", "settings.json"] {
+                        let src = old.join(name);
+                        let dst = dir.join(name);
+                        if src.exists() && !dst.exists() {
+                            let _ = std::fs::copy(&src, &dst);
+                        }
+                    }
+                }
+            }
+        }
+        dir
+    })
+    .clone()
+}
+
+pub fn crash_log_path() -> PathBuf {
+    data_dir().join("crash.log")
+}
+
+pub fn log_error(context: &str, msg: &str) {
+    use std::io::Write;
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let line = format!("[{ts}] [{context}] {msg}\n");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crash_log_path()) {
+        let _ = f.write_all(line.as_bytes());
+    }
 }
 
 pub fn cache_dir(sub: &str) -> PathBuf {

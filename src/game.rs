@@ -80,7 +80,17 @@ impl ClipLoader {
         }
         let t = t.clone();
         let token = token.to_string();
-        let p = Promise::spawn_thread("clip", move || crate::resolver::load_clip(&t, &token, start, secs));
+        let p = Promise::spawn_thread("clip", move || {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::resolver::load_clip(&t, &token, start, secs)
+            })) {
+                Ok(res) => res,
+                Err(_) => {
+                    crate::storage::log_error("clip", &format!("decoder panic on '{}'", t.display()));
+                    Err("audio decoder panic (logged to crash.log)".into())
+                }
+            }
+        });
         self.slots.insert(key.to_string(), ClipSlot { promise: Some(p), track: idx, clip: None, err: None });
     }
 

@@ -325,7 +325,15 @@ impl SongfullApp {
             *s = label.to_string();
         }
         let st = self.import_status.clone();
-        self.import_job = Some(Promise::spawn_thread("import", move || f(st)));
+        self.import_job = Some(Promise::spawn_thread("import", move || {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(st))) {
+                Ok(res) => res,
+                Err(_) => {
+                    crate::storage::log_error("import", "background import panicked");
+                    Err("Import error (see crash.log)".into())
+                }
+            }
+        }));
     }
 
     fn poll_jobs(&mut self) {

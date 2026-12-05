@@ -132,6 +132,19 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
             if changed {
                 storage::save("settings.json", &app.settings);
             }
+
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(8.0);
+            let dpath = storage::data_dir();
+            ui.horizontal(|ui| {
+                subtle(ui, &format!("{}: {}", tr("Data & crash.log folder", "Папка данных и crash.log"), dpath.display()));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::ui::secondary_button(ui, tr("Open Folder", "Открыть папку")).clicked() {
+                        let _ = open::that(&dpath);
+                    }
+                });
+            });
         });
 
         if !app.profile.best.is_empty() || !app.profile.top32.is_empty() {
