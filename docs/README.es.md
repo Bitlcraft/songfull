@@ -18,9 +18,10 @@
 
 ## ✨ Características principales
 
-- 🦀 **100 % Rust puro** — Interfaz nativa (`eframe`/`egui`), decodificación de audio nativa (`rodio` + `symphonia`), sin Electron ni dependencias externas.
-- 🎵 **Biblioteca multifuente** — Conecta **Spotify** (OAuth PKCE), **Yandex Music**, **Deezer** (sin registro), **carpetas locales** (`MP3`, `FLAC`, `OGG`, `WAV`, `M4A`) o **archivos CSV/TXT** (Apple Music, YouTube Music, Exportify).
-- ⚡ **Pack Demo en 1 clic** — Prueba todos los modos al instante antes de conectar tus cuentas.
+- 🦀 **100 % Rust puro** — Interfaz nativa (`eframe`/`egui` con iconos vectoriales y Twemoji a color), decodificación nativa (`rodio` + `symphonia`), sin Electron ni WebView.
+- 🎵 **Biblioteca multifuente** — Conecta **SoundCloud** (sin registro, MP3 completos), **Spotify** (OAuth PKCE), **Yandex Music**, **Deezer**, **carpetas locales** (`MP3`, `FLAC`, `OGG`, `WAV`, `M4A`) o **archivos CSV/TXT**.
+- 📁 **100 % Portátil** — Todos los datos, caché y `crash.log` se guardan junto al ejecutable en `songfull_data/`.
+- ⚡ **Pack Demo en 1 clic** — Prueba todos los modos al instante (Deezer / respaldo iTunes).
 
 ## 🎮 Modos de juego
 

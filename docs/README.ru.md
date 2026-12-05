@@ -7,7 +7,8 @@
 [![Rust](https://img.shields.io/badge/Rust-Pure%20Rust-DEA584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/Bitlcraft/songfull?style=for-the-badge&color=7C5CFF&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C)](https://github.com/Bitlcraft/songfull/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ECC71?style=for-the-badge)](../LICENSE)
-[![Platform](https://img.shields.io/badge/Release-Windows%20x64-1F2937?style=for-the-badge)](https://github.com/Bitlcraft/songfull/releases)
+[![Platform](https://img.shields.io/badge/Releases-Windows%20%7C%20Linux%20%7C%20macOS-1F2937?style=for-the-badge)](https://github.com/Bitlcraft/songfull/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Bitlcraft/songfull/release.yml?style=for-the-badge&label=CI%20Build)](https://github.com/Bitlcraft/songfull/actions)
 
 [🇬🇧 English](../README.md) · **🇷🇺 Русский** · [🇺🇦 Українська](README.uk.md) · [🇩🇪 Deutsch](README.de.md) · [🇪🇸 Español](README.es.md)
 
@@ -21,9 +22,11 @@
 
 Большинство музыкальных квизов заставляют угадывать чужие чарты. **Songfull работает иначе**: подключи свою медиатеку и играй во все режимы со своими треками!
 
-- 🦀 **100% чистый Rust** — быстрый нативный интерфейс (`eframe`/`egui`), декодирование аудио (`rodio` + `symphonia`), без Electron и лишних зависимостей.
-- 🎵 **Единая медиатека** — объединяй треки из **Яндекс Музыки**, **Spotify**, **Deezer**, **локальных папок** и **CSV/TXT-списков** в одной базе.
-- ⚡ **Мгновенный демо-пак** — нажми одну кнопку на главной, чтобы загрузить топ Deezer и сразу протестировать все режимы.
+- 🦀 **100% чистый Rust** — нативный интерфейс (`eframe`/`egui` с кастомными анимированными виджетами, векторными иконками и цветными Twemoji), декодирование аудио (`rodio` + `symphonia`), без Electron и WebView.
+- 🎵 **Единая медиатека** — объединяй треки из **Яндекс Музыки**, **SoundCloud**, **Spotify**, **Deezer**, **локальных папок** и **CSV/TXT-списков** в одной базе.
+- 📁 **Портативное хранение** — все настройки, библиотека, кэш и `crash.log` лежат в папке `songfull_data/` прямо рядом с `.exe`.
+- 🌐 **Автоподхват прокси** — сам находит системный прокси Windows (Clash/v2ray/VPN) и `HTTP_PROXY`/`HTTPS_PROXY`.
+- ⚡ **Мгновенный демо-пак** — загрузка в 1 клик (Deezer Top → Deezer Chart → iTunes Global & RU Hits).
 - 🌍 **Два языка интерфейса** — мгновенное переключение **RU / EN** прямо в верхней панели.
 
 ---

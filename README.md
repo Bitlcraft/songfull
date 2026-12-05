@@ -7,7 +7,8 @@
 [![Rust](https://img.shields.io/badge/Rust-Pure%20Rust-DEA584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/Bitlcraft/songfull?style=for-the-badge&color=7C5CFF&label=Download)](https://github.com/Bitlcraft/songfull/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ECC71?style=for-the-badge)](LICENSE)
-[![Platform](https://img.shields.io/badge/Release-Windows%20x64-1F2937?style=for-the-badge)](https://github.com/Bitlcraft/songfull/releases)
+[![Platform](https://img.shields.io/badge/Releases-Windows%20%7C%20Linux%20%7C%20macOS-1F2937?style=for-the-badge)](https://github.com/Bitlcraft/songfull/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Bitlcraft/songfull/release.yml?style=for-the-badge&label=CI%20Build)](https://github.com/Bitlcraft/songfull/actions)
 
 **🇬🇧 English** · [🇷🇺 Русский](docs/README.ru.md) · [🇺🇦 Українська](docs/README.uk.md) · [🇩🇪 Deutsch](docs/README.de.md) · [🇪🇸 Español](docs/README.es.md)
 
@@ -21,9 +22,11 @@
 
 Most music quizzes force you to play with generic top-40 pools. **Songfull flips the script**: connect your own music library and play every single mode with the tracks *you* actually listen to.
 
-- 🦀 **100% Pure Rust** — Native GPU-accelerated UI (`eframe`/`egui`), native audio decoding (`rodio` + `symphonia`), zero Electron, zero runtime dependencies.
-- 🎵 **Multi-Source Library** — Mix tracks from **Yandex Music**, **Spotify**, **Deezer**, **local audio folders**, and **CSV/TXT exports** into one unified library.
-- ⚡ **Instant Demo Pack** — Try every mode in 2 seconds with a 1-click Deezer Top pack before connecting your accounts.
+- 🦀 **100% Pure Rust** — Native GPU-accelerated UI (`eframe`/`egui` with custom animated widgets, vector icons & full-color Twemoji), native audio decoding (`rodio` + `symphonia`), zero Electron, zero WebView.
+- 🎵 **Multi-Source Library** — Mix tracks from **Yandex Music**, **SoundCloud**, **Spotify**, **Deezer**, **local audio folders**, and **CSV/TXT exports** into one unified library.
+- 📁 **100% Portable** — All settings, library, cache, and `crash.log` live in `songfull_data/` right next to the executable.
+- 🌐 **System Proxy Ready** — Automatically picks up Windows system proxy (Clash/v2ray/VPN) & `HTTP_PROXY`/`HTTPS_PROXY`.
+- ⚡ **Instant Demo Pack** — Try every mode in 2 seconds with a 1-click Demo Pack (Deezer Top → Deezer Chart → iTunes Hits fallback).
 - 🌍 **Bilingual UI** — Switch between **Russian** and **English** right in the top bar.
 
 ---

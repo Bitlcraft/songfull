@@ -18,9 +18,10 @@
 
 ## ✨ Highlights
 
-- 🦀 **100 % reines Rust** — Native GUI (`eframe`/`egui`), integrierte Audiodecodierung (`rodio` + `symphonia`), keine Laufzeitabhängigkeiten.
-- 🎵 **Multi-Quellen-Bibliothek** — Verbinde **Spotify** (OAuth PKCE), **Yandex Music**, **Deezer** (ohne Login), **lokale Musikordner** (`MP3`, `FLAC`, `OGG`, `WAV`, `M4A`) oder **CSV/TXT-Exporte** (Apple Music, YouTube Music, Exportify).
-- ⚡ **Demo-Paket mit 1 Klick** — Teste alle Modi sofort ohne Account-Verknüpfung.
+- 🦀 **100 % reines Rust** — Native GUI (`eframe`/`egui` mit Vektor-Icons & farbigen Twemoji), Audiodecodierung (`rodio` + `symphonia`), kein Electron, kein WebView.
+- 🎵 **Multi-Quellen-Bibliothek** — Verbinde **SoundCloud** (ohne Login, volle MP3s), **Spotify** (OAuth PKCE), **Yandex Music**, **Deezer**, **lokale Musikordner** (`MP3`, `FLAC`, `OGG`, `WAV`, `M4A`) oder **CSV/TXT-Exporte**.
+- 📁 **Portabel** — Alle Daten, Cache & `crash.log` liegen direkt neben der App in `songfull_data/`.
+- ⚡ **Demo-Paket mit 1 Klick** — Teste alle Modi sofort (Deezer / iTunes Fallback).
 
 ## 🎮 Spielmodi
 
