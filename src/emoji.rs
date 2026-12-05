@@ -419,3 +419,50 @@ pub fn letter_mask(title: &str, reveal_first: bool) -> String {
     }
     words_out.join("     ")
 }
+
+/// Splits an emoji riddle string into individual emoji clusters (handles keycaps, ZWJ, skin tones).
+pub fn split_clusters(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in s.split_whitespace() {
+        let chars: Vec<char> = part.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let mut cluster = String::new();
+            cluster.push(chars[i]);
+            i += 1;
+            while i < chars.len() {
+                let c = chars[i];
+                let is_mod = matches!(c as u32, 0xFE0E | 0xFE0F | 0x20E3 | 0x1F3FB..=0x1F3FF);
+                if is_mod {
+                    cluster.push(c);
+                    i += 1;
+                } else if c == '\u{200D}' && i + 1 < chars.len() {
+                    cluster.push(c);
+                    cluster.push(chars[i + 1]);
+                    i += 2;
+                } else {
+                    break;
+                }
+            }
+            out.push(cluster);
+        }
+    }
+    out
+}
+
+/// Twemoji 15.1 full-color 72×72 PNG URL for a single emoji cluster.
+pub fn twemoji_url(cluster: &str) -> Option<String> {
+    let has_zwj = cluster.contains('\u{200D}');
+    let codes: Vec<String> = cluster
+        .chars()
+        .filter(|&c| c != '\u{FE0E}' && (has_zwj || c != '\u{FE0F}'))
+        .map(|c| format!("{:x}", c as u32))
+        .collect();
+    if codes.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/{}.png",
+        codes.join("-")
+    ))
+}

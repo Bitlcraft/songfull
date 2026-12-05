@@ -8,9 +8,11 @@ use crate::game::{Format, Kind};
 use crate::i18n::{tr, tracks_word};
 use crate::party::PartySession;
 use crate::storage::StartPos;
+use crate::ui::icons::Icon;
 use crate::ui::{
-    accent_button, alpha, back_button, card, centered, grid_metrics, pill, secondary_button, subtle, title, ACCENT,
-    ACCENT2, CARD, DIM, GOOD, WARN,
+    accent_button, alpha, back_button, bold_text, card, centered, custom_button, filter_chip, grid_metrics,
+    icon_button, pill, search_input, secondary_button, segmented_control, slim_slider, subtle, title, ACCENT, ACCENT2,
+    BAD, CARD, DIM, GOOD, TEXT, WARN,
 };
 use crate::util::msk_today;
 
@@ -41,19 +43,10 @@ impl Default for SetupUi {
     }
 }
 
-fn format_picker(ui: &mut Ui, fmt: &mut Format, allowed: &[Format]) {
-    ui.horizontal_wrapped(|ui| {
-        for &f in allowed {
-            let sel = *fmt == f;
-            if ui
-                .selectable_label(sel, RichText::new(f.name()).strong())
-                .on_hover_text(f.desc())
-                .clicked()
-            {
-                *fmt = f;
-            }
-        }
-    });
+fn format_picker(ui: &mut Ui, id: &str, fmt: &mut Format, allowed: &[Format]) {
+    let items: Vec<(Format, &str)> = allowed.iter().map(|&f| (f, f.name())).collect();
+    segmented_control(ui, id, fmt, &items);
+    ui.add_space(4.0);
     subtle(ui, fmt.desc());
 }
 
@@ -61,18 +54,15 @@ fn playlist_source_picker(app: &mut SongfullApp, ui: &mut Ui) {
     if app.lib.playlists.is_empty() {
         return;
     }
-    ui.add_space(6.0);
-    ui.label(RichText::new(tr("Track source:", "Источник треков:")).strong());
+    ui.add_space(8.0);
+    ui.label(bold_text(tr("Track source", "Источник треков"), 14.0, TEXT));
     ui.horizontal_wrapped(|ui| {
-        if ui
-            .selectable_label(app.setup_ui.source_playlist.is_none(), tr("🎵 Entire Library", "🎵 Вся медиатека"))
-            .clicked()
-        {
+        if filter_chip(ui, app.setup_ui.source_playlist.is_none(), tr("Entire Library", "Вся медиатека"), ACCENT) {
             app.setup_ui.source_playlist = None;
         }
         for p in &app.lib.playlists {
             let sel = app.setup_ui.source_playlist.as_deref() == Some(p.id.as_str());
-            if ui.selectable_label(sel, &p.name).clicked() {
+            if filter_chip(ui, sel, &p.name, p.source.color()) {
                 app.setup_ui.source_playlist = Some(p.id.clone());
             }
         }
@@ -91,7 +81,11 @@ fn resolve_source_pool(app: &SongfullApp) -> Vec<usize> {
 pub fn show(app: &mut SongfullApp, ui: &mut Ui, kind: SetupKind) {
     centered(ui, 860.0, |ui| {
         if back_button(ui) {
-            app.screen = Screen::Solo;
+            app.screen = match kind {
+                SetupKind::DailyArchive => Screen::Home,
+                SetupKind::Party => Screen::Online,
+                _ => Screen::Solo,
+            };
             return;
         }
         ui.add_space(6.0);
@@ -115,15 +109,16 @@ fn show_playlist(app: &mut SongfullApp, ui: &mut Ui) {
     ui.add_space(10.0);
 
     card(ui, |ui| {
-        ui.label(RichText::new(tr("Format", "Формат")).strong());
-        format_picker(ui, &mut app.setup_ui.format, &Format::ALL);
-        ui.add_space(8.0);
+        ui.label(bold_text(tr("Format", "Формат"), 14.0, TEXT));
+        format_picker(ui, "pl_fmt", &mut app.setup_ui.format, &Format::ALL);
+        ui.add_space(10.0);
         ui.horizontal(|ui| {
-            ui.label(tr("Tracks per game:", "Треков в игре:"));
-            ui.scope(|ui| {
-                ui.spacing_mut().slider_width = 240.0;
-                ui.add(egui::Slider::new(&mut app.setup_ui.count, 5..=50));
-            });
+            ui.label(bold_text(format!("{}: {}", tr("Tracks per game", "Треков в игре"), app.setup_ui.count), 13.5, TEXT));
+            ui.add_space(10.0);
+            let mut c = app.setup_ui.count as f32;
+            if slim_slider(ui, &mut c, 5.0, 50.0, 220.0) {
+                app.setup_ui.count = c.round() as usize;
+            }
         });
     });
 
@@ -132,10 +127,10 @@ fn show_playlist(app: &mut SongfullApp, ui: &mut Ui) {
     let all_pool = app.lib.playable();
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("🎵 Entire Library", "🎵 Вся медиатека")).size(16.0).strong());
+            ui.label(bold_text(tr("Entire Library", "Вся медиатека"), 16.0, TEXT));
             pill(ui, &tracks_word(all_pool.len()), ACCENT);
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                if accent_button(ui, tr("▶ Play", "▶ Играть"), ACCENT).clicked() {
+                if custom_button(ui, tr("Play", "Играть"), Some(Icon::Play), ACCENT, true, 108.0, 36.0).clicked() {
                     let fmt = app.setup_ui.format;
                     let cnt = app.setup_ui.count;
                     app.start_guess(
@@ -193,14 +188,10 @@ fn show_marathon(app: &mut SongfullApp, ui: &mut Ui) {
     ui.add_space(10.0);
 
     card(ui, |ui| {
-        ui.label(RichText::new(tr("Format", "Формат")).strong());
-        format_picker(ui, &mut app.setup_ui.format, &[Format::Classic, Format::Lite, Format::Reverse]);
-        ui.add_space(8.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut app.setup_ui.artist_filter)
-                .desired_width(ui.available_width())
-                .hint_text(tr("Search artist…", "Поиск артиста…")),
-        );
+        ui.label(bold_text(tr("Format", "Формат"), 14.0, TEXT));
+        format_picker(ui, "mar_fmt", &mut app.setup_ui.format, &[Format::Classic, Format::Lite, Format::Reverse]);
+        ui.add_space(10.0);
+        search_input(ui, "mar_art", &mut app.setup_ui.artist_filter, tr("Search artist…", "Поиск артиста…"), ui.available_width());
     });
 
     ui.add_space(10.0);
@@ -249,23 +240,23 @@ fn show_random(app: &mut SongfullApp, ui: &mut Ui) {
     ui.add_space(10.0);
 
     card(ui, |ui| {
-        ui.label(RichText::new(tr("Format", "Формат")).strong());
-        format_picker(ui, &mut app.setup_ui.format, &Format::ALL);
+        ui.label(bold_text(tr("Format", "Формат"), 14.0, TEXT));
+        format_picker(ui, "rnd_fmt", &mut app.setup_ui.format, &Format::ALL);
         ui.add_space(10.0);
-        ui.label(RichText::new(tr("Genre", "Жанр")).strong());
+        ui.label(bold_text(tr("Genre", "Жанр"), 14.0, TEXT));
         ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(app.setup_ui.selected_genre.is_none(), tr("All genres", "Все жанры")).clicked() {
+            if filter_chip(ui, app.setup_ui.selected_genre.is_none(), tr("All genres", "Все жанры"), ACCENT) {
                 app.setup_ui.selected_genre = None;
             }
             for (g, cnt) in app.lib.genres().into_iter().take(24) {
                 let sel = app.setup_ui.selected_genre.as_deref() == Some(g.as_str());
-                if ui.selectable_label(sel, format!("{g} ({cnt})")).clicked() {
+                if filter_chip(ui, sel, &format!("{g} ({cnt})"), ACCENT) {
                     app.setup_ui.selected_genre = Some(g);
                 }
             }
         });
         ui.add_space(14.0);
-        if accent_button(ui, tr("🎲 Start Random 5", "🎲 Старт (5 треков)"), ACCENT).clicked() {
+        if custom_button(ui, tr("Start Random 5", "Старт (5 треков)"), Some(Icon::Shuffle), ACCENT, true, 160.0, 40.0).clicked() {
             let pool: Vec<usize> = match &app.setup_ui.selected_genre {
                 Some(g) => app
                     .lib
@@ -324,16 +315,16 @@ fn show_daily_archive(app: &mut SongfullApp, ui: &mut Ui) {
 
 fn show_endless(app: &mut SongfullApp, ui: &mut Ui, blitz: bool) {
     if blitz {
-        title(ui, tr("⚡ Blitz 60s", "⚡ Блиц 60 секунд"));
+        title(ui, tr("Blitz 60s", "Блиц 60 секунд"));
         subtle(ui, tr("One try per track, 60 seconds on the clock. Speed gives bonus points!", "Одна попытка на трек, 60 секунд на таймере. Скорость даёт бонус!"));
     } else {
-        title(ui, tr("❤ Survival (3 Lives)", "❤ Выживание (3 жизни)"));
+        title(ui, tr("Survival (3 Lives)", "Выживание (3 жизни)"));
         subtle(ui, tr("Endless tracks from your library until you lose all 3 hearts.", "Бесконечные треки из твоей медиатеки, пока не закончатся 3 сердца."));
     }
     ui.add_space(10.0);
 
     card(ui, |ui| {
-        ui.label(RichText::new(tr("Format", "Формат")).strong());
+        ui.label(bold_text(tr("Format", "Формат"), 14.0, TEXT));
         let allowed: &[Format] = if blitz {
             &[Format::Lite, Format::Classic, Format::Cover]
         } else {
@@ -342,11 +333,11 @@ fn show_endless(app: &mut SongfullApp, ui: &mut Ui, blitz: bool) {
         if !allowed.contains(&app.setup_ui.format) {
             app.setup_ui.format = allowed[0];
         }
-        format_picker(ui, &mut app.setup_ui.format, allowed);
+        format_picker(ui, if blitz { "bl_fmt" } else { "sv_fmt" }, &mut app.setup_ui.format, allowed);
         playlist_source_picker(app, ui);
 
         ui.add_space(14.0);
-        if accent_button(ui, tr("▶ Start", "▶ Начать"), if blitz { WARN } else { ACCENT2 }).clicked() {
+        if custom_button(ui, tr("Start", "Начать"), Some(Icon::Play), if blitz { WARN } else { ACCENT2 }, true, 140.0, 40.0).clicked() {
             let pool = resolve_source_pool(app);
             let fmt = app.setup_ui.format;
             if blitz {
@@ -398,7 +389,7 @@ fn show_top32(app: &mut SongfullApp, ui: &mut Ui) {
 }
 
 fn show_party(app: &mut SongfullApp, ui: &mut Ui) {
-    title(ui, tr("🎉 Party Hotseat (2–8 Players)", "🎉 Вечеринка на одном ПК (2–8 игроков)"));
+    title(ui, tr("Party Hotseat (2–8 Players)", "Вечеринка на одном ПК (2–8 игроков)"));
     subtle(
         ui,
         tr(
@@ -409,31 +400,32 @@ fn show_party(app: &mut SongfullApp, ui: &mut Ui) {
     ui.add_space(10.0);
 
     card(ui, |ui| {
-        ui.label(RichText::new(tr("Format", "Формат")).strong());
+        ui.label(bold_text(tr("Format", "Формат"), 14.0, TEXT));
         if !matches!(app.setup_ui.format, Format::Lite | Format::Classic) {
             app.setup_ui.format = Format::Lite;
         }
-        format_picker(ui, &mut app.setup_ui.format, &[Format::Lite, Format::Classic]);
+        format_picker(ui, "pty_fmt", &mut app.setup_ui.format, &[Format::Lite, Format::Classic]);
         playlist_source_picker(app, ui);
 
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         ui.horizontal(|ui| {
-            ui.label(tr("Rounds:", "Раундов:"));
-            ui.scope(|ui| {
-                ui.spacing_mut().slider_width = 240.0;
-                ui.add(egui::Slider::new(&mut app.setup_ui.party_rounds, 5..=30));
-            });
+            ui.label(bold_text(format!("{}: {}", tr("Rounds", "Раундов"), app.setup_ui.party_rounds), 13.5, TEXT));
+            ui.add_space(10.0);
+            let mut r = app.setup_ui.party_rounds as f32;
+            if slim_slider(ui, &mut r, 5.0, 30.0, 220.0) {
+                app.setup_ui.party_rounds = r.round() as usize;
+            }
         });
         ui.add_space(10.0);
-        ui.label(RichText::new(tr("Players (Buzzer keys 1..8)", "Игроки (клавиши 1..8)")).strong());
+        ui.label(bold_text(tr("Players (Buzzer keys 1..8)", "Игроки (клавиши 1..8)"), 14.0, TEXT));
 
         let mut remove_idx = None;
         let can_remove = app.setup_ui.party_players.len() > 2;
         for (i, name) in app.setup_ui.party_players.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 pill(ui, &format!("[{}]", i + 1), crate::party::PLAYER_COLORS[i % 8]);
-                ui.text_edit_singleline(name);
-                if can_remove && ui.small_button("✕").clicked() {
+                ui.add(egui::TextEdit::singleline(name).margin(egui::Margin::symmetric(10, 6)));
+                if can_remove && icon_button(ui, Icon::Close, BAD, 24.0).clicked() {
                     remove_idx = Some(i);
                 }
             });

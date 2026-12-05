@@ -98,13 +98,40 @@ fn api_get(url: &str) -> Result<Value, String> {
     Err("SoundCloud auth failed".into())
 }
 
-fn progressive_url(t: &Value) -> Option<String> {
+/// Find the best MPEG audio transcoding: prefer progressive MP3, fall back to HLS MP3.
+fn best_stream_url(t: &Value) -> Option<(String, bool)> {
     let trans = t["media"]["transcodings"].as_array()?;
-    trans
+    // 1. Progressive MP3
+    if let Some(u) = trans
+        .iter()
+        .find(|x| {
+            x["format"]["protocol"].as_str() == Some("progressive")
+                && x["format"]["mime_type"].as_str().unwrap_or("").contains("mpeg")
+        })
+        .and_then(|x| x["url"].as_str())
+    {
+        return Some((u.to_string(), false));
+    }
+    // 2. Any progressive
+    if let Some(u) = trans
         .iter()
         .find(|x| x["format"]["protocol"].as_str() == Some("progressive"))
         .and_then(|x| x["url"].as_str())
-        .map(String::from)
+    {
+        return Some((u.to_string(), false));
+    }
+    // 3. HLS MP3 (audio/mpeg or audio/mpegurl — NOT mp4a/AAC fragments)
+    if let Some(u) = trans
+        .iter()
+        .find(|x| {
+            x["format"]["protocol"].as_str() == Some("hls")
+                && x["format"]["mime_type"].as_str().unwrap_or("").contains("mpeg")
+        })
+        .and_then(|x| x["url"].as_str())
+    {
+        return Some((u.to_string(), true));
+    }
+    None
 }
 
 fn track_from(t: &Value) -> Option<Track> {
@@ -147,7 +174,7 @@ fn track_from(t: &Value) -> Option<Track> {
         cover,
         source: Source::SoundCloud,
         soundcloud_id: Some(id),
-        soundcloud_stream: progressive_url(t),
+        soundcloud_stream: best_stream_url(t).map(|(u, hls)| if hls { format!("hls:{u}") } else { u }),
         ..Default::default()
     })
 }
@@ -263,16 +290,60 @@ pub fn import_link(link: &str, status: &dyn Fn(String)) -> Result<Vec<(String, V
     }
 }
 
-/// Downloads a progressive MP3 stream from SoundCloud (real full track!).
+/// Downloads a progressive MP3 or concatenates the first ~30s of HLS MP3 segments.
 pub fn download(track_id: u64, stream_url: Option<&str>) -> Result<Vec<u8>, String> {
-    let trans_url = match stream_url {
-        Some(u) if !u.is_empty() => u.to_string(),
+    let (trans_url, is_hls) = match stream_url {
+        Some(u) if !u.is_empty() => {
+            if let Some(rest) = u.strip_prefix("hls:") {
+                (rest.to_string(), true)
+            } else {
+                (u.to_string(), u.contains("/hls"))
+            }
+        }
         _ => {
             let v = api_get(&format!("{API}/tracks/{track_id}"))?;
-            progressive_url(&v).ok_or("SoundCloud: no progressive MP3 stream")?
+            best_stream_url(&v).ok_or("SoundCloud: no MP3 stream available")?
         }
     };
     let meta = api_get(&trans_url)?;
-    let mp3_url = meta["url"].as_str().ok_or("SoundCloud: missing stream url")?;
-    get_bytes(mp3_url)
+    let url = meta["url"].as_str().ok_or("SoundCloud: missing stream url")?;
+    if !is_hls {
+        let bytes = get_bytes(url)?;
+        if bytes.starts_with(b"#EXTM3U") {
+            return download_hls_m3u8(&String::from_utf8_lossy(&bytes));
+        }
+        return Ok(bytes);
+    }
+    let m3u8 = agent()
+        .get(url)
+        .call()
+        .map_err(err_str)?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    download_hls_m3u8(&m3u8)
+}
+
+fn download_hls_m3u8(m3u8: &str) -> Result<Vec<u8>, String> {
+    let segs: Vec<&str> = m3u8
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && l.starts_with("http"))
+        .take(6) // ~30 seconds of MP3 audio
+        .collect();
+    if segs.is_empty() {
+        return Err("SoundCloud: empty HLS playlist".into());
+    }
+    let mut combined = Vec::with_capacity(512 * 1024);
+    for seg in segs {
+        if let Ok(b) = get_bytes(seg) {
+            combined.extend_from_slice(&b);
+        }
+        if combined.len() > 1_200_000 {
+            break;
+        }
+    }
+    if combined.len() < 10_000 {
+        return Err("SoundCloud: HLS segments empty".into());
+    }
+    Ok(combined)
 }

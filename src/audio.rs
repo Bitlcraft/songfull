@@ -77,6 +77,38 @@ pub enum AudioSrc {
     Bytes(Vec<u8>),
 }
 
+/// Finds the first valid MPEG audio frame sync (skips malformed ID3v2 / Xing headers
+/// that cause `symphonia` to throw `out of bounds` on SoundCloud / truncated MP3s).
+fn strip_to_mp3_sync(b: &[u8]) -> Option<&[u8]> {
+    let start = if b.len() >= 10 && &b[0..3] == b"ID3" {
+        let sz = (((b[6] & 0x7f) as usize) << 21)
+            | (((b[7] & 0x7f) as usize) << 14)
+            | (((b[8] & 0x7f) as usize) << 7)
+            | ((b[9] & 0x7f) as usize);
+        (10 + sz).min(b.len())
+    } else {
+        0
+    };
+    // Scan for MPEG frame sync (11 set bits: 0xFF followed by 0xE0 mask, valid layer != 0, bitrate != 0xF)
+    let search_from = if start < b.len().saturating_sub(4) { start } else { 0 };
+    for i in search_from..b.len().saturating_sub(4) {
+        if b[i] == 0xFF && (b[i + 1] & 0xE0) == 0xE0 {
+            let layer = (b[i + 1] >> 1) & 0x03;
+            let bitrate = (b[i + 2] >> 4) & 0x0F;
+            let srate = (b[i + 2] >> 2) & 0x03;
+            if layer != 0 && bitrate != 0 && bitrate != 0x0F && srate != 0x03 {
+                // Skip Xing/Info VBR header frame if present so symphonia doesn't trust bogus length
+                let frame_slice = &b[i..];
+                if frame_slice.len() > 64 && (&frame_slice[36..40] == b"Xing" || &frame_slice[36..40] == b"Info" || &frame_slice[21..25] == b"Xing" || &frame_slice[21..25] == b"Info") {
+                    continue;
+                }
+                return Some(frame_slice);
+            }
+        }
+    }
+    None
+}
+
 /// Decode `max_secs` seconds. `start_frac` = None → from the start, Some(f) →
 /// from f·(duration − max_secs).
 pub fn decode_clip(src: AudioSrc, start_frac: Option<f32>, max_secs: f32, known_ms: Option<u32>) -> Result<Clip, String> {
@@ -85,12 +117,37 @@ pub fn decode_clip(src: AudioSrc, start_frac: Option<f32>, max_secs: f32, known_
             let f = std::fs::File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
             decode(BufReader::new(f), start_frac, max_secs, known_ms)
         }
-        AudioSrc::Bytes(b) => decode(Cursor::new(b), start_frac, max_secs, known_ms),
+        AudioSrc::Bytes(b) => {
+            match decode(Cursor::new(b.clone()), start_frac, max_secs, known_ms) {
+                Ok(c) => Ok(c),
+                Err(first_err) => {
+                    // Retry after stripping broken ID3v2 / Xing headers (fixes SoundCloud "out of bounds")
+                    if let Some(clean) = strip_to_mp3_sync(&b) {
+                        if let Ok(dec) = rodio::Decoder::new_mp3(Cursor::new(clean.to_vec())) {
+                            return collect_samples(dec, None, max_secs, None);
+                        }
+                        if let Ok(c) = decode(Cursor::new(clean.to_vec()), None, max_secs, None) {
+                            return Ok(c);
+                        }
+                    }
+                    Err(first_err)
+                }
+            }
+        }
     }
 }
 
 fn decode<R: Read + Seek + Send + Sync + 'static>(r: R, start_frac: Option<f32>, max_secs: f32, known_ms: Option<u32>) -> Result<Clip, String> {
     let dec = rodio::Decoder::new(r).map_err(|e| format!("decode: {e}"))?;
+    collect_samples(dec, start_frac, max_secs, known_ms)
+}
+
+fn collect_samples<R: Read + Seek + Send + Sync + 'static>(
+    dec: rodio::Decoder<R>,
+    start_frac: Option<f32>,
+    max_secs: f32,
+    known_ms: Option<u32>,
+) -> Result<Clip, String> {
     let ch = dec.channels().max(1);
     let rate = dec.sample_rate().max(8000);
     let total = dec

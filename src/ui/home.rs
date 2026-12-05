@@ -1,14 +1,15 @@
 //! Home & Solo hub screens — pixel-faithful Stitch "Home Hub" with real Bold typography & vector icons.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Layout, Pos2, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, Color32, CornerRadius, Layout, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::app::{ImportOutput, Screen, SetupKind, SongfullApp};
 use crate::i18n::{tr, tracks_word};
 use crate::model::Source;
 use crate::ui::icons::Icon;
 use crate::ui::{
-    accent_button, alpha, bold_text, card, centered, font_bold, grid_metrics, mode_card, mode_card_strip, pill,
-    secondary_button, section_header, subtle, title, ACCENT, ACCENT2, BORDER, CARD, DIM, GOOD, PANEL, TEXT, WARN,
+    accent_button, alpha, bold_text, card, centered, custom_button, font_bold, grid_metrics, mode_card,
+    mode_card_strip, secondary_button, section_header, subtle, title, ACCENT, ACCENT2, BORDER, CARD, DIM, GOOD, PANEL,
+    TEXT, WARN,
 };
 use crate::util::{fmt_hms, msk_today, seconds_to_msk_midnight};
 
@@ -49,7 +50,7 @@ pub fn show_home(app: &mut SongfullApp, ui: &mut Ui) {
             ui.add_space(16.0);
         }
 
-        // Stitch Daily Challenge Hero Card (clean 2-column split, zero text squashing, real Bold 34px title)
+        // Stitch Daily Challenge Hero Card (flexible height, zero clipping, crisp violet top accent)
         let today = msk_today();
         let today_key = today.to_string();
         let played_today = app.profile.daily.get(&today_key).cloned();
@@ -58,28 +59,20 @@ pub fn show_home(app: &mut SongfullApp, ui: &mut Ui) {
 
         egui::Frame::default()
             .fill(CARD)
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .stroke(Stroke::new(1.0_f32, alpha(ACCENT, 85)))
             .corner_radius(CornerRadius::same(18))
             .inner_margin(egui::Margin::same(28))
             .show(ui, |ui| {
                 let total_w = ui.available_width();
                 ui.set_min_width(total_w);
+                let right_w = 180.0;
+                let left_w = (total_w - right_w - 28.0).max(260.0);
 
-                // Smooth ambient radial violet glow in right half
-                let hr = ui.max_rect().expand(28.0);
-                let gp = ui.painter().with_clip_rect(hr);
-                let gc = Pos2::new(hr.right() - 170.0, hr.top() + 95.0);
-                gp.circle_filled(gc, 240.0, alpha(ACCENT, 14));
-                gp.circle_filled(gc, 165.0, alpha(ACCENT, 18));
-                gp.circle_filled(gc, 95.0, alpha(ACCENT, 20));
-
-                let right_w = 176.0;
-                let left_w = (total_w - right_w - 24.0).max(260.0);
-
-                ui.horizontal(|ui| {
-                    // Left column (fixed clean width)
-                    ui.allocate_ui_with_layout(Vec2::new(left_w, 170.0), Layout::top_down(egui::Align::LEFT), |ui| {
-                        ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
+                    // Left column (auto height — never clips wrapped Russian text!)
+                    ui.vertical(|ui| {
+                        ui.set_width(left_w);
+                        ui.horizontal_wrapped(|ui| {
                             egui::Frame::default()
                                 .fill(PANEL)
                                 .stroke(Stroke::new(1.0_f32, BORDER))
@@ -107,7 +100,7 @@ pub fn show_home(app: &mut SongfullApp, ui: &mut Ui) {
                         });
 
                         ui.add_space(14.0);
-                        ui.label(bold_text(tr("Daily Challenge", "Ежедневная игра"), 34.0, TEXT));
+                        ui.label(bold_text(tr("Daily Challenge", "Ежедневная игра"), 32.0, TEXT));
                         ui.add_space(4.0);
                         subtle(
                             ui,
@@ -140,41 +133,22 @@ pub fn show_home(app: &mut SongfullApp, ui: &mut Ui) {
                         });
                     });
 
-                    ui.add_space(24.0);
+                    ui.add_space(28.0);
 
                     // Right column: Play Daily CTA stacked above Archive
-                    ui.allocate_ui_with_layout(Vec2::new(right_w, 170.0), Layout::top_down(egui::Align::Center), |ui| {
-                        ui.add_space(44.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(right_w);
+                        ui.add_space(36.0);
                         let btn_lbl = if played_today.is_some() {
-                            tr("▶   Replay Daily", "▶   Переиграть")
+                            tr("Replay Daily", "Переиграть")
                         } else {
-                            tr("▶   Play Daily", "▶   Играть дейлик")
+                            tr("Play Daily", "Играть дейлик")
                         };
-                        if ui
-                            .add(
-                                egui::Button::new(bold_text(btn_lbl, 14.5, Color32::from_rgb(11, 13, 20)))
-                                    .fill(ACCENT)
-                                    .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11))
-                                    .min_size(Vec2::new(right_w, 46.0)),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
+                        if custom_button(ui, btn_lbl, Some(Icon::Play), ACCENT, true, right_w, 46.0).clicked() {
                             app.start_daily(today, false);
                         }
                         ui.add_space(10.0);
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new(tr("Archive", "Архив")).size(13.5).color(TEXT))
-                                    .fill(PANEL)
-                                    .stroke(Stroke::new(1.0_f32, BORDER))
-                                    .corner_radius(CornerRadius::same(10))
-                                    .min_size(Vec2::new(right_w, 38.0)),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
+                        if custom_button(ui, tr("Archive", "Архив"), Some(Icon::Clock), PANEL, false, right_w, 38.0).clicked() {
                             app.screen = Screen::Setup(SetupKind::DailyArchive);
                         }
                     });

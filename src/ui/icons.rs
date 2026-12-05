@@ -23,6 +23,17 @@ pub enum Icon {
     Clock,
     Flame,
     Search,
+    Close,
+    Trash,
+    Edit,
+    Refresh,
+    Copy,
+    Skip,
+    Flag,
+    Home,
+    Settings,
+    Mic,
+    Alert,
 }
 
 pub fn draw(p: &Painter, c: Pos2, size: f32, icon: Icon, col: Color32) {
@@ -160,6 +171,68 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, icon: Icon, col: Color32) {
         Icon::Search => {
             p.circle_stroke(pt(-0.14, -0.14), r * 0.44, st);
             p.line_segment([pt(0.20, 0.20), pt(0.58, 0.58)], st);
+        }
+        Icon::Close => {
+            p.line_segment([pt(-0.45, -0.45), pt(0.45, 0.45)], st);
+            p.line_segment([pt(0.45, -0.45), pt(-0.45, 0.45)], st);
+        }
+        Icon::Trash => {
+            p.line_segment([pt(-0.55, -0.38), pt(0.55, -0.38)], st);
+            p.line_segment([pt(-0.20, -0.58), pt(0.20, -0.58)], st);
+            p.rect_stroke(Rect::from_min_max(pt(-0.38, -0.38), pt(0.38, 0.56)), CornerRadius::same(2), st, egui::StrokeKind::Middle);
+            p.line_segment([pt(-0.14, -0.14), pt(-0.14, 0.34)], st);
+            p.line_segment([pt(0.14, -0.14), pt(0.14, 0.34)], st);
+        }
+        Icon::Edit => {
+            p.line_segment([pt(-0.48, 0.48), pt(0.38, -0.38)], st);
+            p.line_segment([pt(0.16, -0.56), pt(0.56, -0.16)], st);
+            p.line_segment([pt(-0.52, 0.52), pt(-0.18, 0.46)], st);
+        }
+        Icon::Refresh => {
+            p.circle_stroke(c, r * 0.52, st);
+            p.line_segment([pt(0.36, -0.52), pt(0.58, -0.16)], st);
+            p.line_segment([pt(0.16, -0.22), pt(0.58, -0.16)], st);
+        }
+        Icon::Copy => {
+            p.rect_stroke(Rect::from_min_max(pt(-0.48, -0.24), pt(0.22, 0.56)), CornerRadius::same(2), st, egui::StrokeKind::Middle);
+            p.line_segment([pt(-0.16, -0.24), pt(-0.16, -0.54)], st);
+            p.line_segment([pt(-0.16, -0.54), pt(0.52, -0.54)], st);
+            p.line_segment([pt(0.52, -0.54), pt(0.52, 0.24)], st);
+            p.line_segment([pt(0.52, 0.24), pt(0.22, 0.24)], st);
+        }
+        Icon::Skip => {
+            let pts = vec![pt(-0.52, -0.46), pt(0.18, 0.0), pt(-0.52, 0.46)];
+            p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
+            p.line_segment([pt(0.42, -0.46), pt(0.42, 0.46)], Stroke::new(sw * 1.2, col));
+        }
+        Icon::Flag => {
+            p.line_segment([pt(-0.40, 0.62), pt(-0.40, -0.58)], st);
+            p.rect_stroke(Rect::from_min_max(pt(-0.40, -0.56), pt(0.50, 0.02)), CornerRadius::same(2), st, egui::StrokeKind::Middle);
+        }
+        Icon::Home => {
+            p.line_segment([pt(-0.62, -0.02), pt(0.0, -0.60)], st);
+            p.line_segment([pt(0.0, -0.60), pt(0.62, -0.02)], st);
+            p.line_segment([pt(-0.44, -0.08), pt(-0.44, 0.56)], st);
+            p.line_segment([pt(0.44, -0.08), pt(0.44, 0.56)], st);
+            p.line_segment([pt(-0.44, 0.56), pt(0.44, 0.56)], st);
+        }
+        Icon::Settings => {
+            p.circle_stroke(c, r * 0.26, st);
+            p.circle_stroke(c, r * 0.56, st);
+        }
+        Icon::Mic => {
+            p.rect_stroke(Rect::from_min_max(pt(-0.24, -0.62), pt(0.24, 0.08)), CornerRadius::same(6), st, egui::StrokeKind::Middle);
+            p.line_segment([pt(-0.44, -0.06), pt(-0.44, 0.24)], st);
+            p.line_segment([pt(0.44, -0.06), pt(0.44, 0.24)], st);
+            p.line_segment([pt(-0.44, 0.24), pt(0.44, 0.24)], st);
+            p.line_segment([pt(0.0, 0.24), pt(0.0, 0.58)], st);
+            p.line_segment([pt(-0.26, 0.58), pt(0.26, 0.58)], st);
+        }
+        Icon::Alert => {
+            let pts = vec![pt(0.0, -0.62), pt(0.62, 0.54), pt(-0.62, 0.54)];
+            p.add(Shape::closed_line(pts, st));
+            p.line_segment([pt(0.0, -0.18), pt(0.0, 0.16)], st);
+            p.circle_filled(pt(0.0, 0.36), r * 0.09, col);
         }
     }
 }

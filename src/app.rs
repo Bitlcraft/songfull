@@ -480,9 +480,9 @@ impl eframe::App for SongfullApp {
             self.save_all();
         }
 
-        // Stitch 3-zone Top Navigation Bar: brand left, truly centered underline tabs, pill controls right
+        // Bulletproof Clamped 3-Zone Stitch Navbar (zero collisions, true centered animated tabs!)
         let nav_resp = egui::TopBottomPanel::top("nav")
-            .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::symmetric(24, 12)))
+            .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::symmetric(24, 10)))
             .show(ctx, |ui| {
                 let active_tab = match &self.screen {
                     Screen::Home => Screen::Home,
@@ -498,125 +498,154 @@ impl eframe::App for SongfullApp {
                     Screen::Profile => Screen::Profile,
                 };
 
-                ui.columns(3, |cols| {
-                    // Left zone: vector logo badge + true Bold SONGFULL
-                    cols[0].horizontal(|ui| {
-                        let (brect, bresp) = ui.allocate_exact_size(egui::Vec2::new(30.0, 30.0), egui::Sense::click());
-                        let bp = ui.painter();
-                        bp.rect_filled(brect, egui::CornerRadius::same(8), ui::alpha(ui::ACCENT, 36));
-                        bp.rect_stroke(brect, egui::CornerRadius::same(8), egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 110)), egui::StrokeKind::Inside);
-                        ui::icons::draw(bp, brect.center(), 15.0, ui::icons::Icon::Music, ui::ACCENT);
-                        let wresp = ui
-                            .add(
-                                egui::Button::new(ui::bold_text("SONGFULL", 16.5, ui::TEXT))
-                                    .fill(egui::Color32::TRANSPARENT)
-                                    .stroke(egui::Stroke::NONE),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if bresp.clicked() || wresp.clicked() {
-                            self.player.stop();
-                            self.screen = Screen::Home;
-                        }
-                    });
+                let bar_h = 40.0;
+                let (bar_rect, _) = ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), bar_h), egui::Sense::hover());
 
-                    // Center zone: centered navigation tabs with 2px violet underline
-                    cols[1].vertical_centered(|ui| {
-                        ui.horizontal(|ui| {
-                            let tabs = [
-                                (Screen::Home, tr("Home", "Главная")),
-                                (Screen::Solo, tr("Solo", "Соло")),
-                                (Screen::Online, tr("Online", "Онлайн")),
-                                (Screen::Library, tr("Library", "База")),
-                                (Screen::Profile, tr("Profile", "Профиль")),
-                            ];
-                            for (sc, label) in tabs {
-                                let active = active_tab == sc;
-                                let txt = if sc == Screen::Library {
-                                    format!("{label} {}", self.lib.tracks.len())
-                                } else {
-                                    label.to_string()
-                                };
-                                let rt = if active {
-                                    ui::bold_text(txt, 13.5, ui::TEXT)
-                                } else {
-                                    egui::RichText::new(txt).size(13.5).color(ui::DIM)
-                                };
-                                let resp = ui
-                                    .add(
-                                        egui::Button::new(rt)
-                                            .fill(egui::Color32::TRANSPARENT)
-                                            .stroke(egui::Stroke::NONE)
-                                            .min_size(egui::Vec2::new(0.0, 30.0)),
-                                    )
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if active {
-                                    let r = resp.rect;
-                                    ui.painter().line_segment(
-                                        [egui::Pos2::new(r.left() + 6.0, r.bottom()), egui::Pos2::new(r.right() - 6.0, r.bottom())],
-                                        egui::Stroke::new(2.0_f32, ui::ACCENT),
-                                    );
-                                }
-                                if resp.clicked() {
-                                    self.player.stop();
-                                    self.screen = sc;
-                                }
+                // 1) Left zone: vector logo badge + SONGFULL
+                let left_end = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(bar_rect)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| {
+                            let (brect, bresp) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::click());
+                            let bp = ui.painter();
+                            bp.rect_filled(brect, egui::CornerRadius::same(8), ui::alpha(ui::ACCENT, 36));
+                            bp.rect_stroke(brect, egui::CornerRadius::same(8), egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 110)), egui::StrokeKind::Inside);
+                            ui::icons::draw(bp, brect.center(), 15.0, ui::icons::Icon::Music, ui::ACCENT);
+                            let wresp = ui
+                                .add(
+                                    egui::Button::new(ui::bold_text("SONGFULL", 16.5, ui::TEXT))
+                                        .fill(egui::Color32::TRANSPARENT)
+                                        .stroke(egui::Stroke::NONE),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if bresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || wresp.clicked() {
+                                self.player.stop();
+                                self.screen = Screen::Home;
                             }
-                        });
-                    });
+                            ui.min_rect().right()
+                        },
+                    )
+                    .inner;
 
-                    // Right zone: volume pill, RU/EN pill, Lv.X pill
-                    cols[2].with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (lvl, _, _) = self.profile.level();
-                        egui::Frame::default()
-                            .fill(ui::alpha(ui::ACCENT, 26))
-                            .stroke(egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 90)))
-                            .corner_radius(egui::CornerRadius::same(18))
-                            .inner_margin(egui::Margin::symmetric(11, 5))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    let (dr, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
-                                    ui.painter().circle_filled(dr.center(), 3.5, ui::GOOD);
-                                    ui.label(ui::bold_text(format!("Lv.{lvl}"), 12.0, ui::TEXT));
+                // 2) Right zone: Lv.X pill, RU/EN pill, clickable mute + slim_slider volume
+                let right_start = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(bar_rect)
+                            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                        |ui| {
+                            let (lvl, _, _) = self.profile.level();
+                            egui::Frame::default()
+                                .fill(ui::alpha(ui::ACCENT, 26))
+                                .stroke(egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 90)))
+                                .corner_radius(egui::CornerRadius::same(18))
+                                .inner_margin(egui::Margin::symmetric(11, 5))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let (dr, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+                                        ui.painter().circle_filled(dr.center(), 3.5, ui::GOOD);
+                                        ui.label(ui::bold_text(format!("Lv.{lvl}"), 12.0, ui::TEXT));
+                                    });
                                 });
-                            });
 
-                        let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "RU / EN" } else { "EN / RU" };
-                        if ui
-                            .add(
-                                egui::Button::new(ui::bold_text(lang_lbl, 11.0, ui::DIM))
-                                    .fill(ui::CARD)
-                                    .stroke(egui::Stroke::new(1.0_f32, ui::BORDER))
-                                    .corner_radius(egui::CornerRadius::same(16))
-                                    .min_size(egui::Vec2::new(60.0, 28.0)),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.settings.lang = if self.settings.lang == crate::i18n::Lang::Ru {
-                                crate::i18n::Lang::En
-                            } else {
-                                crate::i18n::Lang::Ru
-                            };
-                            set_lang(self.settings.lang);
-                            storage::save("settings.json", &self.settings);
+                            let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "RU" } else { "EN" };
+                            if ui::secondary_button(ui, lang_lbl).clicked() {
+                                self.settings.lang = if self.settings.lang == crate::i18n::Lang::Ru {
+                                    crate::i18n::Lang::En
+                                } else {
+                                    crate::i18n::Lang::Ru
+                                };
+                                set_lang(self.settings.lang);
+                                storage::save("settings.json", &self.settings);
+                            }
+
+                            let mut vol = self.settings.volume;
+                            egui::Frame::default()
+                                .fill(ui::CARD)
+                                .stroke(egui::Stroke::new(1.0_f32, ui::BORDER))
+                                .corner_radius(egui::CornerRadius::same(16))
+                                .inner_margin(egui::Margin::symmetric(10, 4))
+                                .show(ui, |ui| {
+                                    if ui::slim_slider(ui, &mut vol, 0.0, 1.0, 62.0) {
+                                        self.settings.volume = vol;
+                                        self.player.set_volume(vol);
+                                    }
+                                    let ic = if vol <= 0.01 { ui::icons::Icon::SpeakerMute } else { ui::icons::Icon::Speaker };
+                                    if ui::icon_button(ui, ic, ui::TEXT, 22.0).clicked() {
+                                        let nv = if vol <= 0.01 { 0.8 } else { 0.0 };
+                                        self.settings.volume = nv;
+                                        self.player.set_volume(nv);
+                                    }
+                                });
+                            ui.min_rect().left()
+                        },
+                    )
+                    .inner;
+
+                // 3) Center zone: mathematically centered, clamped inside safe lane [left_end+16, right_start-16]
+                let lane_left = left_end + 16.0;
+                let lane_right = (right_start - 16.0).max(lane_left);
+                let lane_w = lane_right - lane_left;
+
+                let tabs = [
+                    (Screen::Home, tr("Home", "Главная").to_string()),
+                    (Screen::Solo, tr("Solo", "Соло").to_string()),
+                    (Screen::Online, tr("Online", "Онлайн").to_string()),
+                    (Screen::Library, format!("{} {}", tr("Library", "База"), self.lib.tracks.len())),
+                    (Screen::Profile, tr("Profile", "Профиль").to_string()),
+                ];
+
+                let measure = |px: f32| -> (Vec<f32>, f32) {
+                    let ws: Vec<f32> = tabs
+                        .iter()
+                        .map(|(_, lbl)| ui.painter().layout_no_wrap(lbl.clone(), ui::font_bold(13.5), ui::TEXT).size().x + px * 2.0)
+                        .collect();
+                    let total = ws.iter().sum::<f32>() + 4.0 * (ws.len().saturating_sub(1) as f32);
+                    (ws, total)
+                };
+                let (mut widths, mut total_w) = measure(12.0);
+                if total_w > lane_w {
+                    (widths, total_w) = measure(7.0);
+                }
+
+                let ideal_x = bar_rect.center().x - total_w * 0.5;
+                let start_x = ideal_x.clamp(lane_left, (lane_right - total_w).max(lane_left));
+                let lane_clip = egui::Rect::from_min_max(egui::Pos2::new(lane_left, bar_rect.top()), egui::Pos2::new(lane_right, bar_rect.bottom()));
+
+                ui.scope_builder(egui::UiBuilder::new().max_rect(lane_clip), |ui| {
+                    ui.set_clip_rect(lane_clip);
+                    let mut x = start_x;
+                    for ((sc, lbl), w) in tabs.into_iter().zip(widths) {
+                        let active = active_tab == sc;
+                        let rect = egui::Rect::from_min_size(egui::Pos2::new(x, bar_rect.center().y - 16.0), egui::Vec2::new(w, 32.0));
+                        let resp = ui.interact(rect, ui.make_persistent_id(("nav_tab", &lbl)), egui::Sense::click());
+                        let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && !active, 0.12);
+                        let p = ui.painter();
+
+                        if h > 0.01 {
+                            p.rect_filled(rect, egui::CornerRadius::same(8), ui::alpha(ui::CARD_HI, (h * 190.0) as u8));
                         }
+                        let col = if active { ui::TEXT } else { ui::lerp_color(ui::DIM, ui::TEXT, h) };
+                        let font = if active { ui::font_bold(13.5) } else { egui::FontId::proportional(13.5) };
+                        p.text(rect.center(), egui::Align2::CENTER_CENTER, &lbl, font, col);
 
-                        let mut vol = self.settings.volume;
-                        egui::Frame::default()
-                            .fill(ui::CARD)
-                            .stroke(egui::Stroke::new(1.0_f32, ui::BORDER))
-                            .corner_radius(egui::CornerRadius::same(16))
-                            .inner_margin(egui::Margin::symmetric(10, 4))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().slider_width = 62.0;
-                                if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).changed() {
-                                    self.settings.volume = vol;
-                                    self.player.set_volume(vol);
-                                }
-                                let ic = if vol <= 0.01 { ui::icons::Icon::SpeakerMute } else { ui::icons::Icon::Speaker };
-                                ui::icons::inline(ui, ic, 14.0, ui::DIM);
-                            });
-                    });
+                        let u = ui.ctx().animate_bool_with_time(resp.id.with("act"), active, 0.16);
+                        if u > 0.01 {
+                            let half = (w * 0.5 - 8.0).max(6.0) * u;
+                            let y = bar_rect.bottom() - 1.0;
+                            p.line_segment(
+                                [egui::Pos2::new(rect.center().x - half, y), egui::Pos2::new(rect.center().x + half, y)],
+                                egui::Stroke::new(2.0_f32, ui::ACCENT),
+                            );
+                        }
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            self.player.stop();
+                            self.screen = sc;
+                        }
+                        x += w + 4.0;
+                    }
                 });
             });
         // Hairline bottom separator on navbar
@@ -647,9 +676,9 @@ impl eframe::App for SongfullApp {
                             })
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new(if ok { "✓" } else { "⚠" }).color(col).strong());
-                                    ui.label(egui::RichText::new(&msg).color(ui::TEXT).strong());
-                                    if ui.small_button("✕").clicked() {
+                                    ui.label(ui::bold_text(if ok { "✓" } else { "!" }, 14.0, col));
+                                    ui.label(ui::bold_text(&msg, 13.5, ui::TEXT));
+                                    if ui::icon_button(ui, ui::icons::Icon::Close, ui::TEXT, 22.0).clicked() {
                                         self.toast = None;
                                     }
                                 });
@@ -660,24 +689,29 @@ impl eframe::App for SongfullApp {
             }
         }
 
-        // Main screen
+        // Main screen: ScrollArea flush to right window edge (padding inside!)
         egui::CentralPanel::default()
-            .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::same(20)))
+            .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.screen.clone() {
-                    Screen::Home => ui::home::show_home(self, ui),
-                    Screen::Solo => ui::home::show_solo(self, ui),
-                    Screen::Online => ui::duel::show_online_hub(self, ui),
-                    Screen::Library => ui::library::show(self, ui),
-                    Screen::Profile => ui::profile::show(self, ui),
-                    Screen::Setup(k) => ui::setup::show(self, ui, k),
-                    Screen::Play => ui::play::show(self, ui),
-                    Screen::HigherLower => ui::minigames::show_higher_lower(self, ui),
-                    Screen::Top32 => ui::minigames::show_top32(self, ui),
-                    Screen::Busya => ui::minigames::show_busya(self, ui),
-                    Screen::Timeline => ui::minigames::show_timeline(self, ui),
-                    Screen::Party => ui::party::show(self, ui),
-                    Screen::Duel => ui::duel::show_duel(self, ui),
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    egui::Frame::default()
+                        .fill(egui::Color32::TRANSPARENT)
+                        .inner_margin(egui::Margin::symmetric(24, 20))
+                        .show(ui, |ui| match self.screen.clone() {
+                            Screen::Home => ui::home::show_home(self, ui),
+                            Screen::Solo => ui::home::show_solo(self, ui),
+                            Screen::Online => ui::duel::show_online_hub(self, ui),
+                            Screen::Library => ui::library::show(self, ui),
+                            Screen::Profile => ui::profile::show(self, ui),
+                            Screen::Setup(k) => ui::setup::show(self, ui, k),
+                            Screen::Play => ui::play::show(self, ui),
+                            Screen::HigherLower => ui::minigames::show_higher_lower(self, ui),
+                            Screen::Top32 => ui::minigames::show_top32(self, ui),
+                            Screen::Busya => ui::minigames::show_busya(self, ui),
+                            Screen::Timeline => ui::minigames::show_timeline(self, ui),
+                            Screen::Party => ui::party::show(self, ui),
+                            Screen::Duel => ui::duel::show_duel(self, ui),
+                        });
                 });
             });
     }

@@ -7,9 +7,11 @@ use crate::app::{ImportOutput, SongfullApp};
 use crate::i18n::{tr, tracks_word};
 use crate::model::Source;
 use crate::providers::{deezer, local, soundcloud, spotify, textimport, yandex};
+use crate::ui::icons::Icon;
 use crate::ui::{
-    accent_button, bold_text, card, card_min_h, centered, cover, pill, secondary_button, subtle, title, ACCENT, BAD,
-    BORDER, DIM, TEXT, WARN,
+    accent_button, bold_text, card, card_min_h, centered, cover, danger_button, emoji_riddle_strip, icon_button, pill,
+    search_input, secondary_button, segmented_control, subtle, title, toggle_switch, ACCENT, BAD, BORDER, DIM, TEXT,
+    WARN,
 };
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
@@ -36,23 +38,18 @@ pub struct LibraryUi {
 pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
     centered(ui, 1000.0, |ui| {
         ui.horizontal(|ui| {
-            title(ui, tr("🎶 Your Music Library", "🎶 Твоя Медиатека"));
+            title(ui, tr("Your Music Library", "Твоя Медиатека"));
             pill(ui, &tracks_word(app.lib.tracks.len()), ACCENT);
             pill(ui, &format!("{} {}", app.lib.artists().len(), tr("artists", "артистов")), DIM);
 
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let enriching = app.enrich_job.is_some();
-                if ui
-                    .add_enabled(
-                        !enriching && !app.lib.tracks.is_empty(),
-                        egui::Button::new(tr("✨ Enrich metadata", "✨ Обогатить")),
-                    )
-                    .on_hover_text(tr("Fetches missing covers, years & genres via Deezer/iTunes", "Догружает обложки, годы и жанры через Deezer/iTunes"))
-                    .clicked()
-                {
-                    start_enrich(app);
+                if !enriching && !app.lib.tracks.is_empty() {
+                    if secondary_button(ui, tr("Enrich metadata", "Обогатить")).clicked() {
+                        start_enrich(app);
+                    }
                 }
-                if ui.button(tr("⚡ Demo Pack", "⚡ Демо-пак")).clicked() {
+                if secondary_button(ui, tr("Demo Pack", "Демо-пак")).clicked() {
                     crate::ui::home::load_demo_pack(app);
                 }
             });
@@ -74,18 +71,17 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
         }
 
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            for (t, lbl) in [
-                (LibTab::Connect, tr("🔌 Connect & Import", "🔌 Подключить и импорт")),
-                (LibTab::Tracks, tr("🎵 Tracks", "🎵 Треки")),
-                (LibTab::Playlists, tr("📁 Playlists", "📁 Плейлисты")),
-            ] {
-                if ui.selectable_label(app.lib_ui.tab == t, RichText::new(lbl).size(15.0).strong()).clicked() {
-                    app.lib_ui.tab = t;
-                }
-            }
-        });
-        ui.add_space(10.0);
+        segmented_control(
+            ui,
+            "lib_tabs",
+            &mut app.lib_ui.tab,
+            &[
+                (LibTab::Connect, tr("Connect & Import", "Подключить и импорт")),
+                (LibTab::Tracks, tr("Tracks", "Треки")),
+                (LibTab::Playlists, tr("Playlists", "Плейлисты")),
+            ],
+        );
+        ui.add_space(12.0);
 
         match app.lib_ui.tab {
             LibTab::Connect => show_connect(app, ui),
@@ -386,31 +382,25 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
 fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
     let unplayable_cnt = app.lib.tracks.iter().filter(|t| t.unplayable).count();
     ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut app.lib_ui.search)
-                .desired_width(340.0)
-                .hint_text(tr("Search your library…", "Поиск по медиатеке…")),
-        );
+        search_input(ui, "lib_search", &mut app.lib_ui.search, tr("Search your library…", "Поиск по медиатеке…"), 340.0);
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             if !app.lib.tracks.is_empty() {
                 if app.lib_ui.confirm_clear {
-                    if ui.button(RichText::new(tr("Confirm Clear?", "Точно очистить?")).color(BAD).strong()).clicked() {
+                    if danger_button(ui, tr("Confirm Clear", "Точно очистить")).clicked() {
                         app.lib = Default::default();
                         app.lib.dirty = true;
                         app.lib_ui.confirm_clear = false;
                         app.save_all();
                     }
-                    if ui.button(tr("Cancel", "Отмена")).clicked() {
+                    if secondary_button(ui, tr("Cancel", "Отмена")).clicked() {
                         app.lib_ui.confirm_clear = false;
                     }
-                } else if ui.button(RichText::new(tr("🗑 Clear Library", "🗑 Очистить")).color(BAD)).clicked() {
+                } else if danger_button(ui, tr("Clear Library", "Очистить")).clicked() {
                     app.lib_ui.confirm_clear = true;
                 }
             }
             if unplayable_cnt > 0
-                && ui
-                    .button(format!("🔄 {} ({unplayable_cnt})", tr("Retry NO AUDIO", "Сбросить NO AUDIO")))
-                    .clicked()
+                && secondary_button(ui, &format!("{} ({unplayable_cnt})", tr("Retry NO AUDIO", "Сбросить NO AUDIO"))).clicked()
             {
                 let n = app.lib.reset_unplayable();
                 app.save_all();
@@ -455,7 +445,7 @@ fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
                             pill(ui, &y.to_string(), DIM);
                         }
                         if let Some(e) = crate::emoji::riddle(&t) {
-                            pill(ui, &e, WARN);
+                            emoji_riddle_strip(ui, &mut app.images, &e, 18.0, false);
                         }
                         if t.unplayable {
                             pill(ui, "NO AUDIO", BAD);
@@ -476,10 +466,10 @@ fn show_tracks(app: &mut SongfullApp, ui: &mut Ui) {
                 });
 
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("🗑").clicked() {
+                    if icon_button(ui, Icon::Trash, BAD, 28.0).clicked() {
                         remove_idx = Some(idx);
                     }
-                    if ui.small_button("😀").on_hover_text(tr("Edit emoji riddle", "Задать эмодзи-загадку")).clicked() {
+                    if icon_button(ui, Icon::Edit, ACCENT, 28.0).on_hover_text(tr("Edit emoji riddle", "Задать эмодзи-загадку")).clicked() {
                         app.lib_ui.editing_emoji = Some((idx, t.emoji.clone().unwrap_or_default()));
                     }
                 });
@@ -537,13 +527,10 @@ fn show_playlists(app: &mut SongfullApp, ui: &mut Ui) {
                 pill(ui, p.source.label(), p.source.color());
                 pill(ui, &tracks_word(cnt), DIM);
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("🗑").clicked() {
+                    if icon_button(ui, Icon::Trash, BAD, 28.0).clicked() {
                         del = Some(i);
                     }
-                    if ui
-                        .checkbox(&mut p.in_global, tr("In global pool", "В общей базе"))
-                        .changed()
-                    {
+                    if toggle_switch(ui, &mut p.in_global, tr("Global", "В общей базе")) {
                         dirty = true;
                     }
                     if !p.in_global {

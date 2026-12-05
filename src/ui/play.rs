@@ -8,10 +8,12 @@ use std::time::Instant;
 use crate::app::{Screen, SongfullApp};
 use crate::game::{Format, Guess, Kind};
 use crate::i18n::tr;
+use crate::ui::icons::Icon;
 use crate::ui::{
-    accent_button, alpha, attempts_strip, back_button, card, centered, cover, cover_choice_card, danger_button,
-    equalizer_bars, lite_choice_card, pill, play_button, secondary_button, shadow_popover, stage_bar, subtle, title,
-    ACCENT, ACCENT2, BAD, BG, BORDER, DIM, GOOD, PANEL, TEXT, WARN,
+    accent_button, alpha, attempts_strip, back_button, bold_text, card, centered, cover, cover_choice_card,
+    custom_button, danger_button, emoji_riddle_strip, equalizer_bars, lite_choice_card, pill, play_button,
+    search_input, shadow_popover, stage_bar, subtle, title, ACCENT, ACCENT2, BAD, BG, BORDER, CARD_HI, DIM, GOOD,
+    PANEL, TEXT, WARN,
 };
 
 const OPT_KEYS: [Key; 4] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
@@ -42,21 +44,31 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                 go_back = true;
             }
             let s = app.session.as_ref().unwrap();
-            ui.label(RichText::new(&s.title).size(17.5).strong());
+            ui.label(bold_text(&s.title, 17.5, TEXT));
             pill(ui, s.format.name(), ACCENT);
             if s.format == Format::Reverse {
-                pill(ui, "⏪ REV", ACCENT2);
+                pill(ui, "REV", ACCENT2);
             }
 
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                pill(ui, &format!("★ {}: {}", tr("Score", "Очки"), s.score), ACCENT);
+                pill(ui, &format!("{}: {}", tr("Score", "Очки"), s.score), ACCENT);
                 if let Some(lives) = s.lives {
-                    let hearts = format!("{}{}", "❤".repeat(lives as usize), "🖤".repeat((3 - lives) as usize));
-                    pill(ui, &hearts, BAD);
+                    egui::Frame::default()
+                        .fill(alpha(BAD, 24))
+                        .stroke(Stroke::new(1.0_f32, alpha(BAD, 75)))
+                        .corner_radius(CornerRadius::same(20))
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                for i in 0..3u8 {
+                                    crate::ui::icons::inline(ui, Icon::Heart, 13.0, if i < lives { BAD } else { alpha(DIM, 65) });
+                                }
+                            });
+                        });
                 }
                 if let Some(d) = s.deadline {
                     let rem = d.saturating_duration_since(Instant::now()).as_secs();
-                    pill(ui, &format!("⏱ {rem}s"), if rem <= 10 { BAD } else { WARN });
+                    pill(ui, &format!("{rem}s"), if rem <= 10 { BAD } else { WARN });
                 } else if !s.is_endless() {
                     pill(ui, &format!("{} {}/{}", tr("Round", "Раунд"), s.cur + 1, s.rounds.len()), DIM);
                 } else {
@@ -181,7 +193,7 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                         }
                     }
                     ui.add_space(10.0);
-                    equalizer_bars(ui, playing, 200.0_f32.min((inner_w - 220.0).max(80.0)), 32.0);
+                    equalizer_bars(ui, playing, (inner_w - 200.0).clamp(120.0, 360.0), 32.0);
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         let cur_t = prog.unwrap_or(secs);
                         ui.label(
@@ -204,7 +216,7 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                 ui.add_space(12.0);
             }
 
-            // 2. Stitch Emoji Riddle Showcase Well (with progressive blanks & stage hint chips!)
+            // 2. Stitch Emoji Riddle Showcase Well (Full-color Twemoji PNG tiles + progressive blanks!)
             if format == Format::Emoji {
                 let t = &app.lib.tracks[track_idx];
                 egui::Frame::default()
@@ -215,14 +227,13 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(&emoji).size(46.0));
-                            ui.add_space(10.0);
+                            emoji_riddle_strip(ui, &mut app.images, &emoji, 50.0, true);
+                            ui.add_space(12.0);
 
-                            // Progressive letter mask: Stage 1 = "_ _ _ _", Stage 2+ = "L _ _ _  S _ _ _"
                             if stage >= 1 && outcome.is_none() {
                                 let mask = crate::emoji::letter_mask(&t.title, stage >= 2);
                                 if !mask.is_empty() {
-                                    ui.label(RichText::new(mask).monospace().size(18.0).strong().color(TEXT));
+                                    ui.label(RichText::new(mask).monospace().size(18.0).color(TEXT));
                                     ui.add_space(10.0);
                                 }
                             } else if outcome.is_none() {
@@ -230,7 +241,6 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                                 ui.add_space(6.0);
                             }
 
-                            // Hint chips row (decade / genre / artist / audio unlocked)
                             ui.horizontal_wrapped(|ui| {
                                 if let Some(y) = t.year {
                                     if stage >= 2 {
@@ -244,10 +254,10 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                                     pill(ui, g, DIM);
                                 }
                                 if stage >= 3 {
-                                    pill(ui, &format!("🎤 {}", t.main_artist()), ACCENT);
+                                    pill(ui, t.main_artist(), ACCENT);
                                 }
                                 if stage >= 4 {
-                                    pill(ui, tr("🔊 Audio Hint Unlocked", "🔊 Аудиоподсказка открыта"), GOOD);
+                                    pill(ui, tr("Audio Hint Unlocked", "Аудиоподсказка открыта"), GOOD);
                                 }
                             });
                         });
@@ -266,11 +276,11 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                     ui.vertical(|ui| {
                         let pts = app.session.as_ref().unwrap().round().points;
                         if ok {
-                            ui.label(RichText::new(format!("✓ {} (+{pts})", tr("Correct!", "Верно!"))).size(20.0).strong().color(GOOD));
+                            ui.label(bold_text(format!("✓ {} (+{pts})", tr("Correct!", "Верно!")), 20.0, GOOD));
                         } else {
-                            ui.label(RichText::new(format!("✕ {}", tr("Missed", "Не угадано"))).size(20.0).strong().color(BAD));
+                            ui.label(bold_text(format!("✕ {}", tr("Missed", "Не угадано")), 20.0, BAD));
                         }
-                        ui.label(RichText::new(&t.title).size(18.0).strong());
+                        ui.label(bold_text(&t.title, 18.0, TEXT));
                         ui.label(RichText::new(t.artist()).color(DIM));
                         let meta: Vec<String> = [t.album.clone(), t.year.map(|y| y.to_string()), t.genre.clone()]
                             .into_iter()
@@ -337,9 +347,8 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                     }
                 });
             } else {
-                // Stitch Classic / Reverse / Emoji Search Bar + Elevated Autocomplete
                 if artist_hint_hit {
-                    pill(ui, tr("🎤 Right artist! Now guess the song title", "🎤 Артист верный! Теперь угадай название трека"), WARN);
+                    pill(ui, tr("Right artist! Now guess the song title", "Артист верный! Теперь угадай название трека"), WARN);
                     ui.add_space(6.0);
                 }
 
@@ -349,11 +358,12 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                     if accent_button(ui, tr("Submit", "Ответить"), ACCENT).clicked() && !s.input.trim().is_empty() {
                         do_guess = Some(Guess::Text(s.input.clone()));
                     }
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(&mut s.input)
-                            .desired_width(ui.available_width())
-                            .margin(egui::Margin::symmetric(14, 10))
-                            .hint_text(tr("🔍  Type song title or artist…", "🔍  Введи название трека или артиста…")),
+                    let resp = search_input(
+                        ui,
+                        "play_guess",
+                        &mut s.input,
+                        tr("Type song title or artist…", "Введи название трека или артиста…"),
+                        ui.available_width(),
                     );
                     if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !s.input.trim().is_empty() {
                         enter_pressed = true;
@@ -365,7 +375,7 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                     do_guess = Some(Guess::Text(s.input.clone()));
                 }
 
-                // Stitch Autocomplete list: left song title, right muted artist
+                // Stitch Autocomplete: split clip rects (64% left title, 36% right artist — ZERO overlap!)
                 if !suggs.is_empty() {
                     ui.add_space(6.0);
                     egui::Frame::default()
@@ -387,18 +397,20 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                                 let t = &app.lib.tracks[idx];
                                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), egui::Sense::click());
                                 if resp.hovered() {
-                                    ui.painter().rect_filled(rect, CornerRadius::same(8), crate::ui::CARD_HI);
+                                    ui.painter().rect_filled(rect, CornerRadius::same(8), CARD_HI);
                                 }
-                                let cp = ui.painter().with_clip_rect(rect.shrink(6.0));
-                                cp.text(
-                                    egui::Pos2::new(rect.left() + 10.0, rect.center().y),
+                                let split_x = rect.left() + rect.width() * 0.64;
+                                let left_clip = egui::Rect::from_min_max(rect.min + Vec2::new(8.0, 2.0), egui::Pos2::new(split_x - 6.0, rect.max.y - 2.0));
+                                let right_clip = egui::Rect::from_min_max(egui::Pos2::new(split_x + 6.0, rect.min.y + 2.0), rect.max - Vec2::new(8.0, 2.0));
+                                ui.painter().with_clip_rect(left_clip).text(
+                                    egui::Pos2::new(left_clip.left() + 2.0, rect.center().y),
                                     egui::Align2::LEFT_CENTER,
-                                    format!("♪  {}", t.title),
+                                    &t.title,
                                     egui::FontId::proportional(13.5),
                                     TEXT,
                                 );
-                                cp.text(
-                                    egui::Pos2::new(rect.right() - 10.0, rect.center().y),
+                                ui.painter().with_clip_rect(right_clip).text(
+                                    egui::Pos2::new(right_clip.right() - 2.0, rect.center().y),
                                     egui::Align2::RIGHT_CENTER,
                                     t.artist(),
                                     egui::FontId::proportional(12.5),
@@ -412,32 +424,32 @@ pub fn show(app: &mut SongfullApp, ui: &mut Ui) {
                 }
             }
 
-            // 5. Stitch Action Footer: Skip + 4 Choices Lifeline left, Coral Give Up right
+            // 5. Stitch Action Footer with crisp vector icons
             ui.add_space(16.0);
             ui.horizontal(|ui| {
                 if !is_blitz {
                     let next_s = if format == Format::Emoji {
-                        tr("⏭  Skip (Next Hint)", "⏭  Пропустить (Подсказка)").to_string()
+                        tr("Skip (Next Hint)", "Пропустить (Подсказка)").to_string()
                     } else if stage < 5 {
                         format!(
-                            "⏭  {} (+{:.0}s)",
+                            "{} (+{:.0}s)",
                             tr("Skip", "Пропустить"),
                             stages[(stage + 1).min(5)] - stages[stage]
                         )
                     } else {
-                        format!("⏭  {}", tr("Skip", "Пропустить"))
+                        tr("Skip", "Пропустить").to_string()
                     };
-                    if secondary_button(ui, &next_s).clicked() {
+                    if custom_button(ui, &next_s, Some(Icon::Skip), CARD_HI, false, 0.0, 36.0).clicked() {
                         do_skip = true;
                     }
                 }
                 if !format.has_options() && !used_lifeline && !is_blitz {
-                    if secondary_button(ui, tr("⚡  4 Choices Lifeline", "⚡  4 варианта (×0.5)")).clicked() {
+                    if custom_button(ui, tr("4 Choices (×0.5)", "4 варианта (×0.5)"), Some(Icon::Bolt), CARD_HI, false, 0.0, 36.0).clicked() {
                         do_lifeline = true;
                     }
                 }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if danger_button(ui, tr("🏳  Give Up", "🏳  Сдаться")).clicked() {
+                    if danger_button(ui, tr("Give Up", "Сдаться")).clicked() {
                         do_give_up = true;
                     }
                 });
@@ -517,9 +529,9 @@ fn show_summary(app: &mut SongfullApp, ui: &mut Ui) {
         let s = app.session.as_ref().unwrap();
         card(ui, |ui| {
             ui.vertical_centered(|ui| {
-                title(ui, &format!("🎉 {}", s.title));
+                title(ui, &s.title);
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("{} {}", s.score, tr("points", "очков"))).size(36.0).strong().color(GOOD));
+                ui.label(bold_text(format!("{} {}", s.score, tr("points", "очков")), 36.0, GOOD));
                 let total = s.played_rounds().count();
                 subtle(ui, &format!("{} {}/{}", tr("Guessed:", "Угадано:"), s.guessed(), total));
                 if let Some(xp) = s.recorded {
@@ -538,25 +550,27 @@ fn show_summary(app: &mut SongfullApp, ui: &mut Ui) {
                 let t = &app.lib.tracks[r.track];
                 ui.horizontal(|ui| {
                     let ok = r.outcome == Some(true);
-                    ui.label(RichText::new(format!("{}. {}", i + 1, if ok { "🟩" } else { "🟥" })).size(15.0));
-                    ui.add(egui::Label::new(RichText::new(t.display()).strong()).truncate());
+                    let (sq, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+                    ui.painter().rect_filled(sq, CornerRadius::same(4), if ok { GOOD } else { BAD });
+                    ui.label(bold_text(format!("{}.", i + 1), 13.5, DIM));
+                    ui.add(egui::Label::new(bold_text(t.display(), 14.0, TEXT)).truncate());
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(format!("+{}", r.points)).strong().color(if ok { GOOD } else { DIM }));
+                        ui.label(bold_text(format!("+{}", r.points), 13.5, if ok { GOOD } else { DIM }));
                     });
                 });
             }
 
             ui.add_space(18.0);
             ui.horizontal(|ui| {
-                if accent_button(ui, tr("📋 Copy Result", "📋 Скопировать"), ACCENT).clicked() {
+                if custom_button(ui, tr("Copy Result", "Скопировать"), Some(Icon::Copy), ACCENT, true, 130.0, 38.0).clicked() {
                     copy_text = Some(s.share_text());
                 }
                 if let Some(ri) = &s.restart {
-                    if accent_button(ui, tr("🔄 Play Again", "🔄 Сыграть ещё"), GOOD).clicked() {
+                    if custom_button(ui, tr("Play Again", "Сыграть ещё"), Some(Icon::Refresh), GOOD, true, 130.0, 38.0).clicked() {
                         replay = Some(ri.clone());
                     }
                 }
-                if secondary_button(ui, tr("🏠 Home", "🏠 На главную")).clicked() {
+                if custom_button(ui, tr("Home", "На главную"), Some(Icon::Home), CARD_HI, false, 110.0, 38.0).clicked() {
                     go_home = true;
                 }
             });

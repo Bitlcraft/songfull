@@ -7,8 +7,9 @@ use crate::game::{Format, STAGES};
 use crate::i18n::tr;
 use crate::net::{rank_name, DuelPhase, DuelSession};
 use crate::ui::{
-    accent_button, back_button, card, card_min_h, centered, equalizer_bars, lite_choice_card, pill, play_button,
-    secondary_button, stage_bar, subtle, title, ACCENT, ACCENT2, BAD, DIM, GOOD, WARN,
+    accent_button, back_button, bold_text, card, card_min_h, centered, equalizer_bars, lite_choice_card, pill,
+    play_button, secondary_button, segmented_control, slim_slider, stage_bar, subtle, title, ACCENT, ACCENT2, BAD,
+    DIM, GOOD, TEXT, WARN,
 };
 
 const OPT_KEYS: [Key; 4] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
@@ -46,24 +47,28 @@ pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
 
         ui.columns(2, |cols| {
             // Host card
-            card_min_h(&mut cols[0], 240.0, |ui| {
-                ui.label(RichText::new(tr("🏠 Host 1v1 Duel", "🏠 Создать дуэль 1v1")).size(19.0).strong());
+            card_min_h(&mut cols[0], 265.0, |ui| {
+                ui.label(bold_text(tr("Host 1v1 Duel", "Создать дуэль 1v1"), 19.0, TEXT));
                 subtle(ui, tr("Uses tracks from your library or chosen playlist.", "Использует треки из твоей базы или плейлиста."));
+                ui.add_space(10.0);
+                segmented_control(
+                    ui,
+                    "duel_fmt",
+                    &mut app.duel_ui.format,
+                    &[
+                        (Format::Lite, Format::Lite.name()),
+                        (Format::Classic, Format::Classic.name()),
+                        (Format::Reverse, Format::Reverse.name()),
+                    ],
+                );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.label(tr("Format:", "Формат:"));
-                    for f in [Format::Lite, Format::Classic, Format::Reverse] {
-                        if ui.selectable_label(app.duel_ui.format == f, f.name()).clicked() {
-                            app.duel_ui.format = f;
-                        }
+                    ui.label(bold_text(format!("{}: {}", tr("Rounds", "Раундов"), app.duel_ui.rounds), 13.5, TEXT));
+                    ui.add_space(8.0);
+                    let mut r = app.duel_ui.rounds as f32;
+                    if slim_slider(ui, &mut r, 3.0, 15.0, 150.0) {
+                        app.duel_ui.rounds = r.round() as usize;
                     }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr("Rounds:", "Раундов:"));
-                    ui.scope(|ui| {
-                        ui.spacing_mut().slider_width = 160.0;
-                        ui.add(egui::Slider::new(&mut app.duel_ui.rounds, 3..=15));
-                    });
                 });
                 ui.horizontal(|ui| {
                     ui.label(tr("Port:", "Порт:"));
@@ -119,14 +124,14 @@ pub fn show_online_hub(app: &mut SongfullApp, ui: &mut Ui) {
             });
 
             // Join card
-            card_min_h(&mut cols[1], 240.0, |ui| {
-                ui.label(RichText::new(tr("🔗 Join Duel", "🔗 Войти в дуэль")).size(19.0).strong());
+            card_min_h(&mut cols[1], 265.0, |ui| {
+                ui.label(bold_text(tr("Join Duel", "Войти в дуэль"), 19.0, TEXT));
                 subtle(ui, tr("Enter host's IP:Port (no local library needed!).", "Введи IP:Порт хоста (своя библиотека не нужна!)."));
                 ui.add_space(12.0);
-                ui.label("IP:Port:");
-                ui.add(egui::TextEdit::singleline(&mut app.settings.duel_addr).desired_width(ui.available_width()));
+                ui.label(bold_text("IP:Port", 13.0, DIM));
+                ui.add(egui::TextEdit::singleline(&mut app.settings.duel_addr).desired_width(ui.available_width()).margin(egui::Margin::symmetric(10, 7)));
                 ui.add_space(16.0);
-                if accent_button(ui, tr("🔌 Connect", "🔌 Подключиться"), GOOD).clicked() {
+                if accent_button(ui, tr("Connect", "Подключиться"), GOOD).clicked() {
                     let addr = app.settings.duel_addr.trim().to_string();
                     let d = DuelSession::join(app.nickname(), app.profile.elo, addr);
                     app.duel = Some(d);
