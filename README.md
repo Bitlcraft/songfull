@@ -33,6 +33,7 @@ Most music quizzes force you to play with generic top-40 pools. **Songfull flips
 | Source | What's Imported | Audio Playback | Auth |
 | :--- | :--- | :--- | :--- |
 | **Yandex Music** | Liked tracks, playlists, album/artist/playlist links | **Real full MP3 intros** | OAuth token (1-click link) |
+| **SoundCloud** | Playlists/sets, user likes & uploads, single tracks, short links | **Real full MP3 intros** | **No auth needed** |
 | **Spotify** | Liked songs, Top tracks, private & collaborative playlists | Preview / smart fallback | Built-in OAuth PKCE |
 | **Deezer** | User favorites, playlists, albums, artist top tracks | 30s previews | **No auth needed** |
 | **Local Folder** | `MP3`, `FLAC`, `OGG`, `WAV`, `M4A`, `AAC` + embedded covers | **100% offline real intros** | None |

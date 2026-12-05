@@ -6,10 +6,10 @@ use egui::{Layout, RichText, Ui};
 use crate::app::{ImportOutput, SongfullApp};
 use crate::i18n::{tr, tracks_word};
 use crate::model::Source;
-use crate::providers::{deezer, local, spotify, textimport, yandex};
+use crate::providers::{deezer, local, soundcloud, spotify, textimport, yandex};
 use crate::ui::{
-    accent_button, card, card_min_h, centered, cover, pill, secondary_button, subtle, title, ACCENT, BAD, BORDER, DIM,
-    WARN,
+    accent_button, bold_text, card, card_min_h, centered, cover, pill, secondary_button, subtle, title, ACCENT, BAD,
+    BORDER, DIM, TEXT, WARN,
 };
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
@@ -24,6 +24,7 @@ pub enum LibTab {
 pub struct LibraryUi {
     pub tab: LibTab,
     pub yandex_link: String,
+    pub soundcloud_link: String,
     pub deezer_link: String,
     pub paste_text: String,
     pub paste_name: String,
@@ -230,7 +231,50 @@ fn show_connect(app: &mut SongfullApp, ui: &mut Ui) {
 
     ui.add_space(10.0);
 
-    // 3. Deezer + Local Folder (equal height cards!)
+    // 3. SoundCloud (zero auth, full progressive MP3 intros!)
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            pill(ui, "SOUNDCLOUD", Source::SoundCloud.color());
+            ui.label(bold_text(tr("No auth needed — Playlists, User Likes, Tracks & Full MP3 Intros", "Без авторизации — Плейлисты, Лайки профиля, Треки и полные MP3-интро"), 14.5, TEXT));
+        });
+        subtle(
+            ui,
+            tr(
+                "Paste any soundcloud.com playlist, user profile (imports likes + tracks), track URL, or on.soundcloud.com link.",
+                "Вставь ссылку на плейлист, профиль (импортирует лайки + треки), трек или короткую ссылку on.soundcloud.com.",
+            ),
+        );
+        ui.add_space(6.0);
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add_enabled(!busy && !app.lib_ui.soundcloud_link.trim().is_empty(), egui::Button::new(tr("Import SoundCloud", "Импорт SoundCloud")))
+                .clicked()
+            {
+                let link = app.lib_ui.soundcloud_link.trim().to_string();
+                app.spawn_import("SoundCloud…", move |st| {
+                    let cb = |s: String| {
+                        if let Ok(mut g) = st.lock() {
+                            *g = s;
+                        }
+                    };
+                    let res = soundcloud::import_link(&link, &cb)?;
+                    Ok(ImportOutput {
+                        lists: res.into_iter().map(|(n, t)| (n, Source::SoundCloud, t)).collect(),
+                        spotify_refresh: None,
+                    })
+                });
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut app.lib_ui.soundcloud_link)
+                    .desired_width(ui.available_width())
+                    .hint_text("https://soundcloud.com/user/sets/...  or  https://soundcloud.com/username/likes"),
+            );
+        });
+    });
+
+    ui.add_space(10.0);
+
+    // 4. Deezer + Local Folder (equal height cards!)
     ui.columns(2, |cols| {
         card_min_h(&mut cols[0], 145.0, |ui| {
             ui.horizontal(|ui| {

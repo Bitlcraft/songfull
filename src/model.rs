@@ -14,6 +14,7 @@ pub enum Source {
     Spotify,
     Yandex,
     Deezer,
+    SoundCloud,
 }
 
 impl Source {
@@ -24,15 +25,17 @@ impl Source {
             Source::Spotify => "SPOTIFY",
             Source::Yandex => "YANDEX",
             Source::Deezer => "DEEZER",
+            Source::SoundCloud => "SOUNDCLOUD",
         }
     }
     pub fn color(self) -> egui::Color32 {
         match self {
-            Source::Import => egui::Color32::from_rgb(140, 140, 160),
+            Source::Import => egui::Color32::from_rgb(140, 148, 173),
             Source::Local => egui::Color32::from_rgb(90, 170, 255),
             Source::Spotify => egui::Color32::from_rgb(30, 215, 96),
             Source::Yandex => egui::Color32::from_rgb(255, 204, 0),
             Source::Deezer => egui::Color32::from_rgb(162, 56, 255),
+            Source::SoundCloud => egui::Color32::from_rgb(255, 85, 0),
         }
     }
 }
@@ -56,6 +59,8 @@ pub struct Track {
     pub preview_url: Option<String>,
     pub yandex_id: Option<String>,
     pub deezer_id: Option<u64>,
+    pub soundcloud_id: Option<u64>,
+    pub soundcloud_stream: Option<String>,
     /// User-written emoji riddle (overrides the automatic one).
     pub emoji: Option<String>,
     /// Audio could not be found anywhere — skipped by game modes.
@@ -169,8 +174,10 @@ impl Library {
                 fill!(preview_url);
                 fill!(yandex_id);
                 fill!(deezer_id);
+                fill!(soundcloud_id);
+                fill!(soundcloud_stream);
                 fill!(duration_ms);
-                if t.local_path.is_some() || t.yandex_id.is_some() {
+                if t.local_path.is_some() || t.yandex_id.is_some() || t.soundcloud_id.is_some() {
                     e.unplayable = false;
                 }
                 ids.push(e.id.clone());

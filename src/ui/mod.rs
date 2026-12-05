@@ -2,6 +2,7 @@
 
 pub mod duel;
 pub mod home;
+pub mod icons;
 pub mod library;
 pub mod minigames;
 pub mod party;
@@ -9,10 +10,20 @@ pub mod play;
 pub mod profile;
 pub mod setup;
 
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, RichText, Sense, Shadow, Stroke, Ui, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Response, RichText, Sense, Shadow, Stroke, Ui, Vec2};
 
 use crate::game::Attempt;
 use crate::images::{uri, Images};
+use crate::ui::icons::Icon;
+
+/// Real bold FontId (backed by Segoe UI Bold on Windows — egui's `.strong()` doesn't bold!).
+pub fn font_bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
+}
+
+pub fn bold_text(text: impl Into<String>, size: f32, color: Color32) -> RichText {
+    RichText::new(text).font(font_bold(size)).color(color)
+}
 
 // Exact Stitch Design Tokens (from generated Home Hub & Gameplay screens)
 pub const BG: Color32 = Color32::from_rgb(11, 13, 20);          // #0B0D14 obsidian matte
@@ -40,20 +51,33 @@ pub fn setup_style(ctx: &egui::Context) {
     #[cfg(windows)]
     {
         let dir = std::path::Path::new("C:\\Windows\\Fonts");
-        let mut add = |name: &str, file: &str, first: bool| {
+        let mut add_fam = |name: &str, file: &str, fam: FontFamily, first: bool| {
             if let Ok(bytes) = std::fs::read(dir.join(file)) {
                 fonts.font_data.insert(name.to_owned(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
-                let fam = fonts.families.entry(egui::FontFamily::Proportional).or_default();
+                let list = fonts.families.entry(fam).or_default();
                 if first {
-                    fam.insert(0, name.to_owned());
+                    list.insert(0, name.to_owned());
                 } else {
-                    fam.push(name.to_owned());
+                    list.push(name.to_owned());
                 }
             }
         };
-        add("segoe", "segoeui.ttf", true);
-        add("segoe_sym", "seguisym.ttf", false);
-        add("segoe_emoji", "seguiemj.ttf", false);
+        add_fam("segoe", "segoeui.ttf", FontFamily::Proportional, true);
+        add_fam("segoe_sym", "seguisym.ttf", FontFamily::Proportional, false);
+        add_fam("segoe_emoji", "seguiemj.ttf", FontFamily::Proportional, false);
+
+        // True Bold family for headings, card titles & primary CTAs!
+        let bold_fam = FontFamily::Name("bold".into());
+        add_fam("segoe_bold", "segoeuib.ttf", bold_fam.clone(), true);
+        let list = fonts.families.entry(bold_fam).or_default();
+        list.push("segoe".to_owned());
+        list.push("segoe_sym".to_owned());
+        list.push("segoe_emoji".to_owned());
+    }
+    #[cfg(not(windows))]
+    {
+        let base = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+        fonts.families.insert(FontFamily::Name("bold".into()), base);
     }
     ctx.set_fonts(fonts);
 
@@ -127,7 +151,7 @@ pub fn accent_button(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let dark_text = color == ACCENT || color == WARN || color == GOOD;
     let txt_col = if dark_text { Color32::from_rgb(11, 13, 20) } else { Color32::WHITE };
     ui.add(
-        egui::Button::new(RichText::new(text).strong().color(txt_col).size(14.0))
+        egui::Button::new(bold_text(text, 14.0, txt_col))
             .fill(color)
             .stroke(Stroke::NONE)
             .corner_radius(CornerRadius::same(10))
@@ -169,14 +193,14 @@ pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
 }
 
 pub fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(26.0).strong());
+    ui.label(bold_text(text, 26.0, TEXT));
 }
 
 pub fn section_header(ui: &mut Ui, left: &str, right_meta: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(left).size(18.0).strong().color(TEXT));
+        ui.label(bold_text(left, 19.0, TEXT));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(right_meta).size(11.0).strong().color(DIM));
+            ui.label(bold_text(right_meta, 10.5, DIM));
         });
     });
 }
@@ -191,9 +215,9 @@ pub fn grid_metrics(avail: f32, min_col_w: f32, max_cols: usize, gap: f32) -> (u
     (cols, item_w.max(110.0))
 }
 
-/// Stitch "Quiz Modes" card: top-left rounded icon badge + top-right subtle `→` arrow,
-/// bold title below, crisp description underneath.
-pub fn mode_card(ui: &mut Ui, icon: &str, name: &str, desc: &str, color: Color32, size: Vec2) -> Response {
+/// Stitch "Quiz Modes" card: top-left vector icon badge + top-right subtle `→` arrow,
+/// real Bold title below, crisp description underneath.
+pub fn mode_card(ui: &mut Ui, icon: Icon, name: &str, desc: &str, color: Color32, size: Vec2) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
     let hovered = resp.hovered();
@@ -203,15 +227,15 @@ pub fn mode_card(ui: &mut Ui, icon: &str, name: &str, desc: &str, color: Color32
     p.rect_stroke(
         rect,
         r,
-        Stroke::new(1.0_f32, if hovered { alpha(color, 175) } else { BORDER }),
+        Stroke::new(1.0_f32, if hovered { alpha(color, 185) } else { BORDER }),
         egui::StrokeKind::Inside,
     );
 
-    // Top-left icon badge (38x38)
-    let badge = Rect::from_min_size(rect.min + Vec2::new(18.0, 16.0), Vec2::splat(38.0));
+    // Top-left icon badge (38x38) with crisp vector icon
+    let badge = Rect::from_min_size(rect.min + Vec2::new(20.0, 18.0), Vec2::splat(38.0));
     p.rect_filled(badge, CornerRadius::same(10), alpha(color, 34));
-    p.rect_stroke(badge, CornerRadius::same(10), Stroke::new(1.0_f32, alpha(color, 80)), egui::StrokeKind::Inside);
-    p.text(badge.center(), Align2::CENTER_CENTER, icon, FontId::proportional(19.0), color);
+    p.rect_stroke(badge, CornerRadius::same(10), Stroke::new(1.0_f32, alpha(color, 78)), egui::StrokeKind::Inside);
+    icons::draw(p, badge.center(), 18.0, icon, color);
 
     // Top-right subtle arrow
     p.text(
@@ -222,23 +246,24 @@ pub fn mode_card(ui: &mut Ui, icon: &str, name: &str, desc: &str, color: Color32
         if hovered { TEXT } else { alpha(DIM, 140) },
     );
 
-    // Title + Description clipped cleanly inside card
+    // True Bold Title + Description clipped cleanly inside card
     let clip = Rect::from_min_max(
-        Pos2::new(rect.min.x + 18.0, badge.max.y + 10.0),
-        Pos2::new(rect.max.x - 16.0, rect.max.y - 12.0),
+        Pos2::new(rect.min.x + 20.0, badge.max.y + 12.0),
+        Pos2::new(rect.max.x - 18.0, rect.max.y - 12.0),
     );
     let tp = p.with_clip_rect(clip);
-    let g_title = tp.layout_no_wrap(name.to_string(), FontId::proportional(16.5), TEXT);
-    tp.galley(Pos2::new(clip.min.x, clip.min.y + 2.0), g_title, TEXT);
+    let g_title = tp.layout_no_wrap(name.to_string(), font_bold(16.5), TEXT);
+    tp.galley(Pos2::new(clip.min.x, clip.min.y), g_title, TEXT);
 
     let g_desc = tp.layout(desc.to_string(), FontId::proportional(12.5), DIM, clip.width());
-    tp.galley(Pos2::new(clip.min.x, clip.min.y + 26.0), g_desc, DIM);
+    tp.galley(Pos2::new(clip.min.x, clip.min.y + 25.0), g_desc, DIM);
 
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Stitch "Original Modes" card: 3px colored left accent bar, title top-left, small icon top-right, desc below.
-pub fn mode_card_strip(ui: &mut Ui, icon: &str, name: &str, desc: &str, color: Color32, size: Vec2) -> Response {
+/// Stitch "Original Modes" card: 3px colored left accent bar, real Bold title top-left,
+/// crisp vector icon top-right, desc below.
+pub fn mode_card_strip(ui: &mut Ui, icon: Icon, name: &str, desc: &str, color: Color32, size: Vec2) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
     let hovered = resp.hovered();
@@ -248,7 +273,7 @@ pub fn mode_card_strip(ui: &mut Ui, icon: &str, name: &str, desc: &str, color: C
     p.rect_stroke(
         rect,
         r,
-        Stroke::new(1.0_f32, if hovered { alpha(color, 175) } else { BORDER }),
+        Stroke::new(1.0_f32, if hovered { alpha(color, 185) } else { BORDER }),
         egui::StrokeKind::Inside,
     );
 
@@ -260,26 +285,20 @@ pub fn mode_card_strip(ui: &mut Ui, icon: &str, name: &str, desc: &str, color: C
         color,
     );
 
-    // Top-right small colored icon
-    p.text(
-        Pos2::new(rect.max.x - 18.0, rect.min.y + 24.0),
-        Align2::RIGHT_CENTER,
-        icon,
-        FontId::proportional(16.0),
-        color,
-    );
+    // Top-right crisp vector icon
+    icons::draw(p, Pos2::new(rect.max.x - 24.0, rect.min.y + 26.0), 16.0, icon, color);
 
     let clip = Rect::from_min_max(
-        Pos2::new(rect.min.x + 20.0, rect.min.y + 14.0),
-        Pos2::new(rect.max.x - 42.0, rect.max.y - 12.0),
+        Pos2::new(rect.min.x + 22.0, rect.min.y + 16.0),
+        Pos2::new(rect.max.x - 44.0, rect.max.y - 12.0),
     );
     let tp = p.with_clip_rect(clip);
-    let g_title = tp.layout_no_wrap(name.to_string(), FontId::proportional(16.0), TEXT);
+    let g_title = tp.layout_no_wrap(name.to_string(), font_bold(16.0), TEXT);
     tp.galley(Pos2::new(clip.min.x, clip.min.y), g_title, TEXT);
 
     let desc_clip = Rect::from_min_max(
-        Pos2::new(rect.min.x + 20.0, rect.min.y + 40.0),
-        Pos2::new(rect.max.x - 16.0, rect.max.y - 10.0),
+        Pos2::new(rect.min.x + 22.0, rect.min.y + 42.0),
+        Pos2::new(rect.max.x - 18.0, rect.max.y - 10.0),
     );
     let dp = p.with_clip_rect(desc_clip);
     let g_desc = dp.layout(desc.to_string(), FontId::proportional(12.5), DIM, desc_clip.width());

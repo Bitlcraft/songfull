@@ -3,7 +3,7 @@
 
 use crate::audio::{decode_clip, AudioSrc, Clip};
 use crate::model::{Enrich, Track};
-use crate::providers::{deezer, itunes, yandex};
+use crate::providers::{deezer, itunes, soundcloud, yandex};
 use crate::storage::cache_dir;
 use crate::util::{get_bytes, hash_str};
 
@@ -28,7 +28,7 @@ pub fn resolve(t: &Track, yandex_token: &str) -> Result<Resolved, String> {
     if let Ok(b) = std::fs::read(&cp) {
         if b.len() > 10_000 {
             // A 30s 128kbps preview is ~480 KB; full MP3s are > 900 KB.
-            let is_full = t.yandex_id.is_some() && b.len() > 900_000;
+            let is_full = (t.yandex_id.is_some() || t.soundcloud_id.is_some()) && b.len() > 900_000;
             return Ok(Resolved { src: AudioSrc::Bytes(b), enrich: None, full: is_full });
         }
     }
@@ -41,6 +41,13 @@ pub fn resolve(t: &Track, yandex_token: &str) -> Result<Resolved, String> {
         match yandex::download(yid, yandex_token) {
             Ok(b) if b.len() > 10_000 => return Ok(Resolved { src: AudioSrc::Bytes(store(b)), enrich: None, full: true }),
             Ok(_) => errors.push("yandex: empty".to_string()),
+            Err(e) => errors.push(e),
+        }
+    }
+    if let Some(sc_id) = t.soundcloud_id {
+        match soundcloud::download(sc_id, t.soundcloud_stream.as_deref()) {
+            Ok(b) if b.len() > 10_000 => return Ok(Resolved { src: AudioSrc::Bytes(store(b)), enrich: None, full: true }),
+            Ok(_) => errors.push("soundcloud: empty".into()),
             Err(e) => errors.push(e),
         }
     }

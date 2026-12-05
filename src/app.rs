@@ -480,108 +480,114 @@ impl eframe::App for SongfullApp {
             self.save_all();
         }
 
-        // Stitch Top Navigation Bar: brand badge left, underline tabs center-left, pill controls right
+        // Stitch 3-zone Top Navigation Bar: brand left, truly centered underline tabs, pill controls right
         let nav_resp = egui::TopBottomPanel::top("nav")
             .frame(egui::Frame::default().fill(ui::BG).inner_margin(egui::Margin::symmetric(24, 12)))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    // Brand icon + wordmark
-                    let (brect, bresp) = ui.allocate_exact_size(egui::Vec2::new(28.0, 28.0), egui::Sense::click());
-                    let bp = ui.painter();
-                    bp.rect_filled(brect, egui::CornerRadius::same(8), ui::alpha(ui::ACCENT, 40));
-                    bp.rect_stroke(brect, egui::CornerRadius::same(8), egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 110)), egui::StrokeKind::Inside);
-                    bp.text(brect.center(), egui::Align2::CENTER_CENTER, "♫", egui::FontId::proportional(15.0), ui::ACCENT);
-                    let wresp = ui
-                        .add(
-                            egui::Button::new(egui::RichText::new("SONGFULL").size(16.5).strong().color(ui::TEXT))
-                                .fill(egui::Color32::TRANSPARENT)
-                                .stroke(egui::Stroke::NONE),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if bresp.clicked() || wresp.clicked() {
-                        self.player.stop();
-                        self.screen = Screen::Home;
-                    }
-                    ui.add_space(28.0);
+                let active_tab = match &self.screen {
+                    Screen::Home => Screen::Home,
+                    Screen::Solo
+                    | Screen::Play
+                    | Screen::HigherLower
+                    | Screen::Top32
+                    | Screen::Busya
+                    | Screen::Timeline => Screen::Solo,
+                    Screen::Setup(SetupKind::Party) | Screen::Online | Screen::Party | Screen::Duel => Screen::Online,
+                    Screen::Setup(_) => Screen::Solo,
+                    Screen::Library => Screen::Library,
+                    Screen::Profile => Screen::Profile,
+                };
 
-                    let active_tab = match &self.screen {
-                        Screen::Home => Screen::Home,
-                        Screen::Solo
-                        | Screen::Play
-                        | Screen::HigherLower
-                        | Screen::Top32
-                        | Screen::Busya
-                        | Screen::Timeline => Screen::Solo,
-                        Screen::Setup(SetupKind::Party) | Screen::Online | Screen::Party | Screen::Duel => Screen::Online,
-                        Screen::Setup(_) => Screen::Solo,
-                        Screen::Library => Screen::Library,
-                        Screen::Profile => Screen::Profile,
-                    };
-
-                    let tabs = [
-                        (Screen::Home, tr("Home", "Главная")),
-                        (Screen::Solo, tr("Solo", "Соло")),
-                        (Screen::Online, tr("Online", "Онлайн")),
-                        (Screen::Library, tr("Library", "Медиатека")),
-                        (Screen::Profile, tr("Profile", "Профиль")),
-                    ];
-                    for (sc, label) in tabs {
-                        let active = active_tab == sc;
-                        let txt = if sc == Screen::Library {
-                            format!("{label} {}", self.lib.tracks.len())
-                        } else {
-                            label.to_string()
-                        };
-                        let resp = ui
+                ui.columns(3, |cols| {
+                    // Left zone: vector logo badge + true Bold SONGFULL
+                    cols[0].horizontal(|ui| {
+                        let (brect, bresp) = ui.allocate_exact_size(egui::Vec2::new(30.0, 30.0), egui::Sense::click());
+                        let bp = ui.painter();
+                        bp.rect_filled(brect, egui::CornerRadius::same(8), ui::alpha(ui::ACCENT, 36));
+                        bp.rect_stroke(brect, egui::CornerRadius::same(8), egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 110)), egui::StrokeKind::Inside);
+                        ui::icons::draw(bp, brect.center(), 15.0, ui::icons::Icon::Music, ui::ACCENT);
+                        let wresp = ui
                             .add(
-                                egui::Button::new(
-                                    egui::RichText::new(txt)
-                                        .size(14.0)
-                                        .strong()
-                                        .color(if active { ui::TEXT } else { ui::DIM }),
-                                )
-                                .fill(egui::Color32::TRANSPARENT)
-                                .stroke(egui::Stroke::NONE)
-                                .min_size(egui::Vec2::new(0.0, 30.0)),
+                                egui::Button::new(ui::bold_text("SONGFULL", 16.5, ui::TEXT))
+                                    .fill(egui::Color32::TRANSPARENT)
+                                    .stroke(egui::Stroke::NONE),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if active {
-                            let r = resp.rect;
-                            ui.painter().line_segment(
-                                [egui::Pos2::new(r.left() + 8.0, r.bottom()), egui::Pos2::new(r.right() - 8.0, r.bottom())],
-                                egui::Stroke::new(2.0_f32, ui::ACCENT),
-                            );
-                        }
-                        if resp.clicked() {
+                        if bresp.clicked() || wresp.clicked() {
                             self.player.stop();
-                            self.screen = sc;
+                            self.screen = Screen::Home;
                         }
-                    }
+                    });
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Stitch Level pill with emerald dot
+                    // Center zone: centered navigation tabs with 2px violet underline
+                    cols[1].vertical_centered(|ui| {
+                        ui.horizontal(|ui| {
+                            let tabs = [
+                                (Screen::Home, tr("Home", "Главная")),
+                                (Screen::Solo, tr("Solo", "Соло")),
+                                (Screen::Online, tr("Online", "Онлайн")),
+                                (Screen::Library, tr("Library", "База")),
+                                (Screen::Profile, tr("Profile", "Профиль")),
+                            ];
+                            for (sc, label) in tabs {
+                                let active = active_tab == sc;
+                                let txt = if sc == Screen::Library {
+                                    format!("{label} {}", self.lib.tracks.len())
+                                } else {
+                                    label.to_string()
+                                };
+                                let rt = if active {
+                                    ui::bold_text(txt, 13.5, ui::TEXT)
+                                } else {
+                                    egui::RichText::new(txt).size(13.5).color(ui::DIM)
+                                };
+                                let resp = ui
+                                    .add(
+                                        egui::Button::new(rt)
+                                            .fill(egui::Color32::TRANSPARENT)
+                                            .stroke(egui::Stroke::NONE)
+                                            .min_size(egui::Vec2::new(0.0, 30.0)),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if active {
+                                    let r = resp.rect;
+                                    ui.painter().line_segment(
+                                        [egui::Pos2::new(r.left() + 6.0, r.bottom()), egui::Pos2::new(r.right() - 6.0, r.bottom())],
+                                        egui::Stroke::new(2.0_f32, ui::ACCENT),
+                                    );
+                                }
+                                if resp.clicked() {
+                                    self.player.stop();
+                                    self.screen = sc;
+                                }
+                            }
+                        });
+                    });
+
+                    // Right zone: volume pill, RU/EN pill, Lv.X pill
+                    cols[2].with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (lvl, _, _) = self.profile.level();
                         egui::Frame::default()
-                            .fill(ui::alpha(ui::ACCENT, 28))
+                            .fill(ui::alpha(ui::ACCENT, 26))
                             .stroke(egui::Stroke::new(1.0_f32, ui::alpha(ui::ACCENT, 90)))
                             .corner_radius(egui::CornerRadius::same(18))
                             .inner_margin(egui::Margin::symmetric(11, 5))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new("●").size(9.0).color(ui::GOOD));
-                                    ui.label(egui::RichText::new(format!("Lv.{lvl}")).size(12.5).strong().color(ui::TEXT));
+                                    let (dr, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(dr.center(), 3.5, ui::GOOD);
+                                    ui.label(ui::bold_text(format!("Lv.{lvl}"), 12.0, ui::TEXT));
                                 });
                             });
 
-                        // RU/EN pill
                         let lang_lbl = if self.settings.lang == crate::i18n::Lang::Ru { "RU / EN" } else { "EN / RU" };
                         if ui
                             .add(
-                                egui::Button::new(egui::RichText::new(lang_lbl).size(11.5).strong().color(ui::DIM))
+                                egui::Button::new(ui::bold_text(lang_lbl, 11.0, ui::DIM))
                                     .fill(ui::CARD)
                                     .stroke(egui::Stroke::new(1.0_f32, ui::BORDER))
                                     .corner_radius(egui::CornerRadius::same(16))
-                                    .min_size(egui::Vec2::new(62.0, 28.0)),
+                                    .min_size(egui::Vec2::new(60.0, 28.0)),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .clicked()
@@ -595,7 +601,6 @@ impl eframe::App for SongfullApp {
                             storage::save("settings.json", &self.settings);
                         }
 
-                        // Pill-wrapped compact volume control
                         let mut vol = self.settings.volume;
                         egui::Frame::default()
                             .fill(ui::CARD)
@@ -603,12 +608,13 @@ impl eframe::App for SongfullApp {
                             .corner_radius(egui::CornerRadius::same(16))
                             .inner_margin(egui::Margin::symmetric(10, 4))
                             .show(ui, |ui| {
-                                ui.spacing_mut().slider_width = 64.0;
+                                ui.spacing_mut().slider_width = 62.0;
                                 if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).changed() {
                                     self.settings.volume = vol;
                                     self.player.set_volume(vol);
                                 }
-                                ui.label(egui::RichText::new(if vol <= 0.01 { "🔇" } else { "🔊" }).size(13.0).color(ui::DIM));
+                                let ic = if vol <= 0.01 { ui::icons::Icon::SpeakerMute } else { ui::icons::Icon::Speaker };
+                                ui::icons::inline(ui, ic, 14.0, ui::DIM);
                             });
                     });
                 });
